@@ -15,9 +15,19 @@ export type FindResponse =
   | { stage: "need-location"; product: ReturnType<typeof productView>; error?: "invalid" | "not-found" | "unavailable" }
   | { stage: "results"; product: ReturnType<typeof productView>; place: PinPlace; providers: ProviderOutcome<any>[]; tookMs: number };
 
-export function createFinder(catalog: Catalog, pincodes: Pincodes, providers: ProviderLike[]) {
-  return async function find(input: { q?: string; productId?: string; pin?: string }): Promise<FindResponse> {
+async function locateWith(pincodes: Pincodes, input: { pin?: string; lat?: number; lng?: number }) {
+  if (input.lat != null && input.lng != null) {
+    const p = pointPlace(Number(input.lat), Number(input.lng));
+    return p ? { ok: true as const, place: p } : { ok: false as const, reason: "not-found" as const };
+  }
+  const pin = (input.pin ?? "").trim();
+  return pin ? pincodes.lookup(pin) : null;
+}
+
+export function createFinder(catalog: Catalog, pincodes: Pincodes, providers: ProviderLike[], opts: { beforeSearch?: (p: { lat: number; lng: number }) => void } = {}) {
+  return async function find(input: { q?: string; productId?: string; pin?: string; lat?: number; lng?: number }): Promise<FindResponse> {
     const t0 = Date.now();
+    const locate = (i: typeof input) => locateWith(pincodes, i);
     let product: Product | undefined;
     if (input.productId) product = catalog.get(input.productId);
     if (!product) {
@@ -28,12 +38,18 @@ export function createFinder(catalog: Catalog, pincodes: Pincodes, providers: Pr
       if (r.kind === "choose") return { stage: "choose", query: q, reason: r.reason, options: r.options.map(productView) };
       product = r.product;
     }
-    const pin = (input.pin ?? "").trim();
-    if (!pin) return { stage: "need-location", product: productView(product) };
-    const loc = await pincodes.lookup(pin);
+    const loc = await locate(input);
+    if (!loc) return { stage: "need-location", product: productView(product) };
     if (!loc.ok) return { stage: "need-location", product: productView(product), error: loc.reason };
+    opts.beforeSearch?.(loc.place);
     const outcomes = await runProviders(providers, { product, point: loc.place, place: loc.place.place });
     return { stage: "results", product: productView(product), place: loc.place, providers: outcomes, tookMs: Date.now() - t0 };
   };
 }
 export type Finder = ReturnType<typeof createFinder>;
+
+/** "Use my location" (from the browser or Telegram) or a pincode. */
+export function pointPlace(lat: number, lng: number): PinPlace | null {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 6 || lat > 37.5 || lng < 68 || lng > 97.5) return null; // India only
+  return { pincode: "", place: "your location", district: null, state: null, lat: +lat.toFixed(5), lng: +lng.toFixed(5), source: "Your device location" };
+}

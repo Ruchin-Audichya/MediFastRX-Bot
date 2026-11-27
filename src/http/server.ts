@@ -1,4 +1,5 @@
 import express, { type Request, type Response, type NextFunction } from "express";
+import { pointPlace } from "../find/find.ts";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import { existsSync, readFileSync } from "node:fs";
@@ -110,6 +111,7 @@ export function createServer(app: App) {
   const findLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false });
   api.get("/find", findLimit, wrap(async (req) => app.finder({
     q: String(req.query.q ?? ""), productId: String(req.query.id ?? "") || undefined, pin: String(req.query.pin ?? "") || undefined,
+    ...(req.query.lat && req.query.lng ? { lat: Number(req.query.lat), lng: Number(req.query.lng) } : {}),
   })));
   api.get("/pincode/:pin", findLimit, wrap(async (req) => {
     const r = await app.pincodes.lookup(String(req.params.pin));
@@ -128,10 +130,12 @@ export function createServer(app: App) {
   api.post("/web/asks", webAskLimit, wrap(async (req) => {
     const u = need(req);
     const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 10).map((i: any) => ({ productId: String(i?.productId ?? ""), qty: Math.min(20, Math.max(1, Number(i?.qty) || 1)) })) : [];
-    const loc = await app.pincodes.lookup(String(req.body?.pin ?? ""));
-    if (!loc.ok) return fail(400, "bad-pincode", "Enter a valid 6-digit pincode.");
+    const here = req.body?.lat != null && req.body?.lng != null ? pointPlace(Number(req.body.lat), Number(req.body.lng)) : null;
+    const loc = here ? { ok: true as const, place: here } : await app.pincodes.lookup(String(req.body?.pin ?? ""));
+    if (!loc.ok) return fail(400, "bad-pincode", "Enter a valid 6-digit pincode, or share your location.");
     const radiusKm = [1, 2, 5].includes(Number(req.body?.radiusKm)) ? Number(req.body.radiusKm) : 2;
-    const ask = mf.asks.create(u.id, { items, lat: loc.place.lat, lng: loc.place.lng, place: `${loc.place.place} (${loc.place.pincode})`, radiusKm });
+    app.demoNear?.(loc.place);
+    const ask = mf.asks.create(u.id, { items, lat: loc.place.lat, lng: loc.place.lng, place: loc.place.pincode ? `${loc.place.place} (${loc.place.pincode})` : "your location", radiusKm });
     return { askId: ask.id };
   }));
 

@@ -1,3 +1,4 @@
+import { dayClock } from "./helpers.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
@@ -19,7 +20,7 @@ function fakeNet(overrides: { nominatim?: unknown; overpass?: unknown; fail?: Re
   return { fetcher, calls };
 }
 const boot = (env: Record<string, string> = {}, net = fakeNet()) =>
-  ({ app: createApp(loadConfig({ DATABASE_PATH: ":memory:", DEMO_SPEED: "0", TELEGRAM_BOT_TOKEN: "", PUBLIC_URL: "", STUDIO_PASSWORD: "", EXTERNAL_LOOKUPS: "true", ...env }), { extract: async () => "", fetcher: net.fetcher }), net });
+  ({ app: createApp(loadConfig({ DATABASE_PATH: ":memory:", DEMO_SPEED: "0", TELEGRAM_BOT_TOKEN: "", PUBLIC_URL: "", STUDIO_PASSWORD: "", EXTERNAL_LOOKUPS: "true", ...env }), { extract: async () => "", fetcher: net.fetcher, now: dayClock }), net });
 
 const OVERPASS = { elements: [
   { type: "node", id: 2, lat: 26.9130, lon: 75.7430, tags: { amenity: "pharmacy", name: "Far Chemist", phone: "+91 141 000 0000" } },
@@ -91,12 +92,39 @@ test("areas without partner pharmacies say so; affiliate parameters are applied 
   const r = await app.finder({ productId: "dolo-650", pin: "560001" });
   assert.ok(r.stage === "results");
   if (r.stage !== "results") return;
-  const net = r.providers.find((p) => p.id === "network")!;
-  assert.ok(net.status === "empty" && /No participating pharmacy/.test(net.message));
+  const net = r.providers.find((p) => p.id === "network")! as any;
+  assert.ok(net.status === "ok" && net.data.partners >= 3, "demo mode creates a labelled demo network wherever you search");
+  assert.ok(app.mf.pharmacies.nearby({ lat: 12.9716, lng: 77.5946 }, 5).every((n) => n.pharmacy.demo && /\(demo\)/.test(n.pharmacy.name)));
   const online = r.providers.find((p) => p.id === "online")! as any;
   assert.equal(online.data.links[0].url, "https://www.1mg.com/search/all?name=Dolo%20650&utm_source=medifast");
   assert.equal(online.data.links[0].affiliate, true);
   assert.equal(online.data.links[1].affiliate, false);
+  app.stop();
+
+  const real = boot({ DEMO_MODE: "false" }, fakeNet({ nominatim: [{ lat: "12.9716", lon: "77.5946", display_name: "Bengaluru", address: { city: "Bengaluru" } }] }));
+  const empty = await real.app.finder({ productId: "dolo-650", pin: "560001" });
+  assert.ok(empty.stage === "results");
+  if (empty.stage !== "results") return;
+  const n = empty.providers.find((p) => p.id === "network")!;
+  assert.ok(n.status === "empty" && /No participating pharmacy is open/.test(n.message), "outside demo mode nothing is invented");
+  real.app.stop();
+});
+
+test("late at night only pharmacies open now are asked, and hours are shown", async () => {
+  const { openState } = await import("../src/domain/hours.ts");
+  const at = (h: number, m = 0) => Date.UTC(2026, 10, 3, h, m) - 330 * 60_000; // IST wall clock → UTC ms
+  assert.deepEqual(openState("24x7", at(2)), { open: true, label: "Open 24 hours", allDay: true });
+  assert.equal(openState("9:00-23:00", at(2)).open, false);
+  assert.equal(openState("9:00-23:00", at(2)).label, "Closed · opens 9 am");
+  assert.equal(openState("9:00-23:00", at(22, 30)).label, "Open till 11 pm");
+  assert.equal(openState("18:00-02:00", at(1)).open, true);
+  const night = (() => { const off = at(2, 15) - Date.now(); return () => Date.now() + off; })();
+  const app = createApp(loadConfig({ DATABASE_PATH: ":memory:", DEMO_SPEED: "0", TELEGRAM_BOT_TOKEN: "", PUBLIC_URL: "", EXTERNAL_LOOKUPS: "false" }), { extract: async () => "", now: night });
+  const r = await app.finder({ productId: "dolo-650", pin: "302021" });
+  assert.ok(r.stage === "results");
+  const open = app.mf.pharmacies.nearby({ lat: 26.9116, lng: 75.7425 }, 5);
+  assert.ok(open.length >= 3, "demo mode tops up with labelled 24x7 demo shops at night");
+  assert.ok(open.every((n) => openState(n.pharmacy.hours, night()).open));
   app.stop();
 });
 

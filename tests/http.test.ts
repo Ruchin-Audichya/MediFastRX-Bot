@@ -1,3 +1,4 @@
+import { dayClock } from "./helpers.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
@@ -7,7 +8,7 @@ import { createServer } from "../src/http/server.ts";
 import { signInitData, verifyInitData } from "../src/http/auth.ts";
 
 async function boot(extra: Record<string, string> = {}) {
-  const app = createApp(loadConfig({ DATABASE_PATH: ":memory:", DEMO_SPEED: "0", TELEGRAM_BOT_TOKEN: "", PUBLIC_URL: "", STUDIO_PASSWORD: "", ...extra }), { extract: async () => "" });
+  const app = createApp(loadConfig({ DATABASE_PATH: ":memory:", DEMO_SPEED: "0", TELEGRAM_BOT_TOKEN: "", PUBLIC_URL: "", STUDIO_PASSWORD: "", ...extra }), { extract: async () => "", now: dayClock });
   const server = createServer(app).listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
   const call = async (path: string, opts: { as?: string; body?: unknown; method?: string; key?: string } = {}) => {

@@ -18,6 +18,8 @@ export type BotDeps = {
   extract: (image: Buffer, mime: string) => Promise<string>;
   download: (api: Api, fileId: string) => Promise<{ data: Buffer; mime: string }>;
   pincodes?: Pincodes;
+  /** Demo mode only: make sure a fictional network exists around this point. */
+  demoNear?: (p: { lat: number; lng: number }) => void;
 };
 
 type Ctx = Context & { user: User };
@@ -216,6 +218,7 @@ export function createBot(deps: BotDeps) {
     [/^area:(\w+)$/, async (ctx, m) => {
       const a = deps.areas.find((x) => x.id === m[1]);
       if (!a) return;
+      deps.demoNear?.(a);
       mf.users.setLocation(ctx.user.id, { lat: a.lat, lng: a.lng, place: a.name });
       await edit(ctx, { text: `📍 Area: <b>${a.name}</b>` });
       // A message is the only way to dismiss the "Share location" reply keyboard.
@@ -366,6 +369,7 @@ export function createBot(deps: BotDeps) {
       const near = deps.areas.reduce((a, b) => (distanceM({ lat, lng }, a) < distanceM({ lat, lng }, b) ? a : b));
       return partnerStep(ctx, s, { lat, lng, area: near.name });
     }
+    deps.demoNear?.({ lat, lng });
     mf.users.setLocation(ctx.user.id, { lat, lng, place: "your location" });
     await ctx.reply("📍 Got it.", removeKeyboard);
     if (mf.drafts.get(ctx.user.id).length) await reply(ctx, confirmView(mf.users.get(ctx.user.id)!));
@@ -406,6 +410,7 @@ export function createBot(deps: BotDeps) {
     if (isPincode(text) && deps.pincodes) {
       const r = await deps.pincodes.lookup(text);
       if (!r.ok) return ctx.reply(r.reason === "unavailable" ? "I couldn't look up that pincode right now. Share your location or pick an area instead." : "I couldn't find that pincode. Check it, or share your location instead.");
+      deps.demoNear?.(r.place);
       mf.users.setLocation(ctx.user.id, { lat: r.place.lat, lng: r.place.lng, place: `${r.place.place} (${r.place.pincode})` });
       await ctx.reply(`📍 Looking around <b>${V.esc(r.place.place)}</b>, ${V.esc(r.place.pincode)}.`, { parse_mode: "HTML", reply_markup: { remove_keyboard: true } });
       if (mf.drafts.get(ctx.user.id).length) return reply(ctx, confirmView(mf.users.get(ctx.user.id)!));

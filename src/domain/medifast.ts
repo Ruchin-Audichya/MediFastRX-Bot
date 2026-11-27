@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { openState } from "./hours.ts";
 import { randomInt } from "node:crypto";
 import { transaction, type DB } from "../db/db.ts";
 import { label, type Catalog, type Product } from "../catalog/catalog.ts";
@@ -14,7 +15,7 @@ export type User = {
 export type Pharmacy = {
   id: number; owner_id: number; name: string; area: string; address: string; lat: number; lng: number;
   phone: string; license: string; status: "pending" | "approved" | "rejected" | "suspended";
-  accepting: number; demo: number; sim: string | null; created_at: number;
+  accepting: number; demo: number; sim: string | null; created_at: number; hours: string | null;
 };
 export type Item = {
   productId: string; label: string; brand: string; composition: string; form: string;
@@ -181,7 +182,7 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
     byOwner: (userId: number) => q("SELECT * FROM pharmacies WHERE owner_id = ?").get(userId) as Pharmacy | undefined,
     list: (status?: Pharmacy["status"]) =>
       (status ? q("SELECT * FROM pharmacies WHERE status = ? ORDER BY created_at").all(status) : q("SELECT * FROM pharmacies ORDER BY name").all()) as Pharmacy[],
-    register(ownerId: number, input: { name: string; area: string; address: string; lat: number; lng: number; phone: string; license: string }, extra: { demo?: boolean; sim?: unknown; approved?: boolean } = {}) {
+    register(ownerId: number, input: { name: string; area: string; address: string; lat: number; lng: number; phone: string; license: string }, extra: { demo?: boolean; sim?: unknown; approved?: boolean; hours?: string } = {}) {
       const name = String(input.name ?? "").trim();
       const phone = String(input.phone ?? "").replace(/[^\d+]/g, "");
       const license = String(input.license ?? "").trim();
@@ -190,10 +191,10 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
       if (license.length < 4 || license.length > 40) fail("bad-license", "Drug licence number looks too short.");
       if (!validPoint(input)) fail("bad-location", "Shop location is missing.");
       if (pharmacies.byOwner(ownerId)) fail("exists", "This account already has a pharmacy.");
-      const r = q(`INSERT INTO pharmacies(owner_id, name, area, address, lat, lng, phone, license, status, demo, sim, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      const r = q(`INSERT INTO pharmacies(owner_id, name, area, address, lat, lng, phone, license, status, demo, sim, created_at, hours)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
         ownerId, name, String(input.area || "").slice(0, 60), String(input.address || "").slice(0, 160), input.lat, input.lng,
-        phone, license, extra.approved ? "approved" : "pending", extra.demo ? 1 : 0, extra.sim ? JSON.stringify(extra.sim) : null, now());
+        phone, license, extra.approved ? "approved" : "pending", extra.demo ? 1 : 0, extra.sim ? JSON.stringify(extra.sim) : null, now(), extra.hours ?? null);
       const id = Number(r.lastInsertRowid);
       log(null, "pharmacy.submitted", ownerId, { pharmacyId: id });
       if (!extra.approved) emit("pharmacy.submitted", { pharmacyId: id });
@@ -213,8 +214,10 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
       q("UPDATE pharmacies SET accepting = ? WHERE id = ?").run(on ? 1 : 0, p.id);
       return pharmacies.get(p.id)!;
     },
+    /** Approved pharmacies within the radius that are accepting requests and open right now. */
     nearby(p: Point, radiusKm: number) {
       return (q("SELECT * FROM pharmacies WHERE status = 'approved' AND accepting = 1").all() as Pharmacy[])
+        .filter((ph) => openState(ph.hours, now()).open)
         .map((ph) => ({ pharmacy: ph, distance: distanceM(p, ph) }))
         .filter((x) => x.distance <= radiusKm * 1000)
         .sort((a, b) => a.distance - b.distance);
@@ -264,7 +267,7 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
       const today = (q("SELECT COUNT(*) n FROM asks WHERE customer_id = ? AND created_at > ?").get(customerId, now() - 86_400_000) as { n: number }).n;
       if (today >= LIMITS.asksPerDay) fail("daily-limit", "That's a lot of requests today. Please try again tomorrow.");
       const near = pharmacies.nearby(input, input.radiusKm).filter((n) => n.pharmacy.owner_id !== customerId).slice(0, LIMITS.maxRecipients);
-      if (!near.length) fail("no-pharmacies", `No participating pharmacy within ${input.radiusKm} km yet. Try a wider radius.`);
+      if (!near.length) fail("no-pharmacies", `No participating pharmacy is open within ${input.radiusKm} km right now. Try a wider radius.`);
       const id = newId();
       const t = now();
       q(`INSERT INTO asks(id, customer_id, items, lat, lng, place, radius_km, status, created_at, expires_at)
@@ -368,7 +371,7 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
         responseMs: r.answered_at ? r.answered_at - r.notified_at : null,
         have, tomorrow, alt, complete: !!a && have === ask.items.length,
         reservable: !!a && have + tomorrow > 0,
-        pharmacy: { id: ph.id, name: ph.name, area: ph.area, address: ph.address, lat: ph.lat, lng: ph.lng, phone: ph.phone, demo: !!ph.demo },
+        pharmacy: { id: ph.id, name: ph.name, area: ph.area, address: ph.address, lat: ph.lat, lng: ph.lng, phone: ph.phone, demo: !!ph.demo, hours: ph.hours, openLabel: openState(ph.hours, now()).label },
       };
     });
     const answered = rows.filter((r) => r.answers);

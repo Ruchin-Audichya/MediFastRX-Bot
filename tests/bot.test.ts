@@ -1,3 +1,4 @@
+import { dayClock } from "./helpers.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -6,7 +7,7 @@ import { loadConfig } from "../src/config.ts";
 import { cleanOcr } from "../src/extract/extract.ts";
 
 function boot(extract?: (b: Buffer) => Promise<string>) {
-  const app = createApp(loadConfig({ DATABASE_PATH: ":memory:", DEMO_SPEED: "0", TELEGRAM_BOT_TOKEN: "", PUBLIC_URL: "" }), { extract: extract as any });
+  const app = createApp(loadConfig({ DATABASE_PATH: ":memory:", DEMO_SPEED: "0", TELEGRAM_BOT_TOKEN: "", PUBLIC_URL: "" }), { extract: extract as any, now: dayClock });
   const s = app.studio!;
   const chat = (id: number) => s.fake.snapshot(id);
   const last = (id: number) => chat(id).messages.at(-1)!;

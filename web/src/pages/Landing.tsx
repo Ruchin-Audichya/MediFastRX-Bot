@@ -33,7 +33,7 @@ const BOARD_HTML =
 export default function Landing() {
   const [o, setO] = useState<Overview | null>(null);
   const [lit, setLit] = useState(0);
-  useEffect(() => { document.title = "MediFast: find your medicine nearby or online"; api<Overview>("/public/overview").then(setO).catch(() => {}); }, []);
+  useEffect(() => { document.title = "MediFast: late-night medicine finder"; api<Overview>("/public/overview").then(setO).catch(() => {}); }, []);
   useEffect(() => {
     const t = setInterval(() => setLit((n) => (n >= RADAR.length + 3 ? 0 : n + 1)), 900);
     return () => clearInterval(t);
@@ -50,11 +50,11 @@ export default function Landing() {
       <header className="hero">
         <div className="wrap">
           <div>
-            <span className="eyebrow" style={{ color: "#3ee59a" }}>Nearby chemists · online pharmacies · quick delivery</span>
-            <h1 style={{ marginTop: 16 }}>Find your medicine. <em>You choose where.</em></h1>
+            <span className="eyebrow" style={{ color: "#3ee59a" }}>Late-night medicine finder</span>
+            <h1 style={{ marginTop: 16 }}>Need a medicine at 2 AM? <em>Find who has it.</em></h1>
             <p className="lead">
-              Type a medicine and your pincode. Ask participating chemists around you to check the shelf, see every pharmacy mapped nearby,
-              or open the online pharmacies. No made-up stock, no made-up prices.
+              Type the medicine. MediFast asks every pharmacy near you that is open right now, and you watch them answer.
+              Then call, reserve, or walk in. No calling shop after shop.
             </p>
             <form className="find-form hero-find" action="/find" role="search">
               <label><span>Medicine</span><input name="q" placeholder="e.g. Dolo 650" autoComplete="off" required /></label>
@@ -65,7 +65,8 @@ export default function Landing() {
               {tgLink && <a className="btn btn-light btn-sm" href={tgLink}>Open MediFast in Telegram</a>}
               <a className="btn btn-light btn-sm" href="/studio">Watch the live demo</a>
             </div>
-            <p className="fine"><span className="live-dot" /> No sign-up · On Telegram and the web · Pay where you buy</p>
+            <p className="fine"><span className="live-dot" /> No sign-up · Open-now pharmacies only · On Telegram and the web</p>
+            <p className="sos">Emergency, such as chest pain, breathing trouble or unconsciousness? Call <a href="tel:112">112</a> or <a href="tel:108">108</a> first.</p>
           </div>
           <div className="radar" aria-label="Illustration: a request reaching pharmacies around you, answers lighting up">
             {[100, 72, 44].map((s) => <div key={s} className="ring" style={{ width: `${s}%`, height: `${s}%` }} />)}

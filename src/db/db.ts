@@ -74,6 +74,8 @@ const MIGRATIONS: string[] = [
      lat REAL NOT NULL, lng REAL NOT NULL,
      source TEXT NOT NULL);
    CREATE TABLE cache(key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at INTEGER NOT NULL);`,
+  // v3: opening hours ("24x7" or "HH:MM-HH:MM"), shown to customers at night.
+  `ALTER TABLE pharmacies ADD COLUMN hours TEXT;`,
 ];
 
 export type DB = DatabaseSync;

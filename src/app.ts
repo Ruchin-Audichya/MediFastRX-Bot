@@ -3,7 +3,8 @@ import type { Api } from "grammy";
 import { openDatabase } from "./db/db.ts";
 import { createCatalog } from "./catalog/catalog.ts";
 import { createMediFast } from "./domain/medifast.ts";
-import { AREAS, seedDemo, STUDIO } from "./domain/seed.ts";
+import { AREAS, ensureDemoNear, seedDemo, STUDIO } from "./domain/seed.ts";
+import type { Point } from "./domain/geo.ts";
 import { createBot } from "./telegram/bot.ts";
 import { createNotifier } from "./telegram/notifier.ts";
 import type { Links } from "./telegram/views.ts";
@@ -24,10 +25,10 @@ export const PERSONAS = {
 export type PersonaKey = keyof typeof PERSONAS;
 
 /** Wires every layer together. The server and the tests both start here. */
-export function createApp(config: Config, opts: { extract?: Extractor; fetcher?: Fetcher } = {}) {
+export function createApp(config: Config, opts: { extract?: Extractor; fetcher?: Fetcher; now?: () => number } = {}) {
   const db = openDatabase(config.databasePath);
   const catalog = createCatalog();
-  const mf = createMediFast(db, catalog);
+  const mf = createMediFast(db, catalog, { now: opts.now });
   const cache = createCache(db);
   const http = createHttp(opts.fetcher);
   const pincodes = createPincodes(db, { http, cache, geocoder: config.externalLookups });
@@ -36,11 +37,13 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
       const a = AREAS.find((x) => x.id === areaId)!;
       return { pincode: pin, place: a.name, district: "Jaipur", state: "Rajasthan", lat: a.lat, lng: a.lng, source: "Demo: approximate area centre" };
     }));
+  // Demo mode: a fictional, labelled network appears around any searched location (see seed.ts).
+  const demoNear = config.demo.enabled ? (p: Point) => { ensureDemoNear(mf, p); } : undefined;
   const finder = createFinder(catalog, pincodes, [
     networkProvider(mf),
     directoryProvider(http, cache, { enabled: config.externalLookups }),
     onlineProvider(config.affiliates),
-  ]);
+  ], { beforeSearch: demoNear });
   const extract = opts.extract ?? createExtractor({ anthropicKey: config.anthropicKey });
   const secret = config.sessionSecret || randomBytes(32).toString("hex");
 
@@ -67,7 +70,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
       mf, transport: "studio", token: "studio", botInfo: STUDIO_BOT, areas: AREAS, links: links.studio,
       adminIds: new Set([String(PERSONAS.admin.id)]), extract,
       download: async (_api, fileId) => fake.file(fileId) ?? Promise.reject(new Error("file not found")),
-      pincodes,
+      pincodes, demoNear,
     });
     fake.attach(bot.api);
     apis.studio = bot.api;
@@ -78,7 +81,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
   let live: ReturnType<typeof createBot> | null = null;
   if (config.telegram.token && config.telegram.mode !== "off") {
     live = createBot({
-      mf, transport: "live", token: config.telegram.token, areas: AREAS, links: links.live, adminIds: config.telegram.adminIds, extract, pincodes,
+      mf, transport: "live", token: config.telegram.token, areas: AREAS, links: links.live, adminIds: config.telegram.adminIds, extract, pincodes, demoNear,
       download: async (api, fileId) => {
         const file = await api.getFile(fileId);
         const res = await fetch(`https://api.telegram.org/file/bot${config.telegram.token}/${file.file_path}`);
@@ -101,7 +104,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
   }
 
   return {
-    config, db, mf, catalog, studio, live, links, secret, notifier, resetStudio, pincodes, finder, cache,
+    config, db, mf, catalog, studio, live, links, secret, notifier, resetStudio, pincodes, finder, cache, demoNear,
     stop() { clearInterval(tick); sim?.stop(); db.close(); },
   };
 }

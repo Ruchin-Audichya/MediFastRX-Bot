@@ -36,7 +36,7 @@ export function networkProvider(mf: MediFast) {
         const near = mf.pharmacies.nearby(point, radiusKm);
         if (near.length) return { id: "network", status: "ok", verification: "pharmacist-confirms", data: { kind: "network", partners: Math.min(near.length, 12), nearestM: near[0].distance, radiusKm, canAsk: true } };
       }
-      return { id: "network", status: "empty", verification: "pharmacist-confirms", message: "No participating pharmacy within 5 km yet." };
+      return { id: "network", status: "empty", verification: "pharmacist-confirms", message: "No participating pharmacy is open within 5 km right now." };
     },
   };
 }

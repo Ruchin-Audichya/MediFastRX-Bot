@@ -31,9 +31,10 @@ export function welcome(name: string): View {
   return {
     text:
       `<b>Hi ${esc(name.split(" ")[0])} 👋 I'm MediFast.</b>\n\n` +
-      `Tell me which medicines you need. I'll ask every participating chemist near you <b>at once</b>, ` +
-      `and you'll see who has them, live, within minutes. Reserve at one, pick up and pay at the counter.\n\n` +
-      `<b>Try it:</b> type a name like <code>Dolo 650</code>, paste your list, or send a photo of a printed prescription.`,
+      `Need a medicine right now, even late at night? Tell me its name. I'll ask every pharmacy near you ` +
+      `<b>that is open now</b>, all at once, and you'll see who has it, live, within minutes. Reserve at one, pick up and pay at the counter.\n\n` +
+      `<b>Try it:</b> type a name like <code>Dolo 650</code>, paste your list, or send a photo of a printed prescription.\n\n` +
+      `🚑 <i>Chest pain, breathing trouble, overdose or unconsciousness? Call 112 or 108 first.</i>`,
     keyboard: new InlineKeyboard().text("🧾 My list", "list").text("💊 My medicines", "meds").row().text("📷 Scan a prescription", "scan").text("❓ How it works", "help"),
   };
 }
@@ -134,7 +135,7 @@ export function confirmAsk(place: string, radius: number, count: number, nearest
 }
 
 function rowLine(b: Board, r: BoardRow): string {
-  const name = `<b>${esc(r.pharmacy.name)}</b> · ${km(r.distanceM)}`;
+  const name = `<b>${esc(r.pharmacy.name)}</b> · ${km(r.distanceM)}${r.pharmacy.hours === "24x7" ? " · 24h" : ""}`;
   if (!r.answers) return r.state === "pending" ? `⏳ ${name}: checking…` : `▫️ ${name}: no answer`;
   const n = b.ask.items.length;
   const head = r.complete ? "✅" : r.have + r.tomorrow > 0 ? "🟡" : r.alt ? "🔁" : "❌";

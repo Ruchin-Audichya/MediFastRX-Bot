@@ -4,6 +4,8 @@ import { createMediFast } from "../src/domain/medifast.ts";
 import { seedDemo } from "../src/domain/seed.ts";
 
 export const catalog = createCatalog();
+/** Real-time clock anchored to 10:30 IST, so "open now" checks don't depend on when tests run. */
+export const dayClock = (() => { const off = Date.UTC(2026, 10, 3, 5, 0, 0) - Date.now(); return () => Date.now() + off; })();
 export function world() {
   let t = Date.UTC(2026, 10, 3, 10, 0, 0);
   const clock = { now: () => t, advance: (ms: number) => (t += ms) };
