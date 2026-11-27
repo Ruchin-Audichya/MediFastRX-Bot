@@ -4,10 +4,10 @@
 
 # MediFast
 
-**Find your medicine. You choose where.**
+**Need a medicine at 2 AM? Find who has it.**
 
-Type a medicine and your pincode. Ask the chemists nearby to check the shelf,<br />
-call a pharmacy from the map, or open an online pharmacy. Nothing is made up.
+Type the medicine. MediFast asks every pharmacy near you that is open right now,<br />
+and you watch them answer live. Then call, reserve, or walk in.
 
 [![CI](https://github.com/Ruchin-Audichya/MediFastRX-Bot/actions/workflows/test.yml/badge.svg)](https://github.com/Ruchin-Audichya/MediFastRX-Bot/actions/workflows/test.yml)
 ![Node](https://img.shields.io/badge/Node-24-339933?logo=nodedotjs&logoColor=white)
@@ -70,6 +70,23 @@ Pincodes come from the India Post directory (`npm run import:pincodes -- all_ind
 - Customers walk in with a code and their items already set aside.
 - Sign up by sending `/partner` to the bot. An admin checks the licence before you go live.
 
+## 🌙 Late-night medicine finder (the demo in 30 seconds)
+
+1. Open the website, type `Dolo 650`, and enter pincode `302021` or tap **📍 Use my location**.
+2. MediFast asks the pharmacies near you **that are open now** (hours are stored per shop; some are 24×7).
+3. The answers arrive live on the same page: ✅ Available · ⏳ by tomorrow · 🔁 other brand · ❌ no. Call, get directions, or reserve for a pickup code.
+
+In demo mode it works in **any city**: if fewer than 3 participating pharmacies are open nearby, MediFast creates a small *fictional* network around you, named "(demo)" and answered by the simulator. Outside demo mode nothing is ever invented. A 112/108 notice is always shown for real emergencies.
+
+## 🧠 Ask questions: RAG, free and grounded
+
+Ask "Is Dolo same as Crocin?", "Difference between Pan 40 and Pan D?" or "Are pharmacies open at night?" on Telegram or the Medicines page.
+
+- **Retrieve:** SQLite full-text search (FTS5, BM25 ranking, stemming) over our own data: the catalog, per-salt facts, the Jan Aushadhi list when imported, and the help FAQ. Free, offline, no API key.
+- **Generate (optional):** any **free** OpenAI-compatible model. [Ollama](https://ollama.com) on your laptop (`LLM_BASE_URL=http://localhost:11434/v1`, `LLM_MODEL=qwen2.5:3b`), or Groq's or OpenRouter's free tiers. The model sees only the numbered sources and must cite them; an uncited or dose-like reply is thrown away.
+- **Without a model,** the answer is the retrieved facts themselves, with sources. The demo never depends on an AI service.
+- **Safety first, no AI involved:** emergency words get 112/108, self-harm gets Tele-MANAS 14416, and dosing or "which medicine for fever" questions are never answered.
+
 ## 💊 Medicine knowledge, without an AI
 
 Ask the bot `what is Pan D`, `brands of paracetamol`, `generic of Telma 40` or `Thyronorm 50 kya hai`, or search on the website's **Medicines** page. Answers are built from structured data, not a language model: exact composition, other brands with the *same* composition, strengths, therapeutic group, ℞ status and, once imported, the official **Jan Aushadhi** generic with its MRP. Every answer names its source and never recommends a medicine for a symptom.
@@ -128,7 +145,7 @@ Web app   ─┴─▶  API  ─┼─▶  Domain rules  ─▶  SQLite
 
 - **One process, one database.** Node 24 runs TypeScript directly; SQLite is built in.
 - **One brain.** Every rule lives in `src/domain/medifast.ts`. Telegram, the web and the demo all call it.
-- **Tested end to end.** 43 tests, including full Telegram conversations. CI runs them on every push.
+- **Tested end to end.** 48 tests, including full Telegram conversations. CI runs them on every push.
 
 📖 More: [Business model](docs/BUSINESS.md) · [Architecture](docs/ARCHITECTURE.md) · [Go live](docs/GO_LIVE.md) · [Deploy](docs/DEPLOY.md) · [Pilot kit](docs/PILOT_KIT.md) · [Demo script & viva notes](docs/DEMO_AND_VIVA.md)
 

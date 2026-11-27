@@ -11,7 +11,9 @@ type Result = {
   sources: string[];
 };
 
-const EXAMPLES = ["Pan D", "Thyronorm 50", "paracetamol", "brands of azithromycin", "generic of Telma 40", "Montair LC"];
+const EXAMPLES = ["Pan D", "Is Dolo same as Crocin?", "Difference between Pan 40 and Pan D?", "brands of azithromycin", "Are pharmacies open at night?", "generic of Telma 40"];
+type Answer = { answer: string; citations: { n: number; title: string; source: string }[]; mode: "llm" | "extractive" | "safety" | "none"; safety?: string };
+const isQuestion = (t: string) => /\?\s*$/.test(t) || /^(what|why|how|when|where|which|who|is|are|can|does|do|should|difference|kya|kyun|kaise|kab|kahan|kaun)\b/i.test(t.trim());
 const Rx = ({ p }: { p: { schedule: string } }) =>
   p.schedule === "rx" ? <span className="pill s-tomorrow" title="Prescription medicine">℞</span> : p.schedule === "restricted" ? <span className="pill s-no">Habit-forming</span> : null;
 
@@ -19,6 +21,7 @@ export default function Medicines() {
   const initial = new URLSearchParams(location.search).get("q") ?? "";
   const [q, setQ] = useState(initial);
   const [res, setRes] = useState<Result | null>(null);
+  const [ans, setAns] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
   const [bot, setBot] = useState<string | null>(null);
   const [jan, setJan] = useState(0);
@@ -34,7 +37,15 @@ export default function Medicines() {
     if (!t) return;
     setBusy(true);
     history.replaceState(null, "", `/medicines?q=${encodeURIComponent(t)}`);
-    try { setRes(await api<Result>(`/public/kb?q=${encodeURIComponent(t)}`)); } finally { setBusy(false); }
+    setAns(null);
+    try {
+      const [kbRes, rag] = await Promise.all([
+        api<Result>(`/public/kb?q=${encodeURIComponent(t)}`),
+        isQuestion(t) ? api<Answer>(`/public/ask?q=${encodeURIComponent(t)}`).catch(() => null) : Promise.resolve(null),
+      ]);
+      setRes(kbRes);
+      setAns(rag);
+    } finally { setBusy(false); }
   }
   const submit = (e: FormEvent) => { e.preventDefault(); search(q); };
   const pick = (t: string) => { setQ(t); search(t); };
@@ -62,8 +73,16 @@ export default function Medicines() {
       </header>
 
       <main className="wrap kb-main">
+        {ans && (
+          <article className={`card kb-card rag ${ans.mode}`}>
+            <span className="eyebrow">{ans.mode === "safety" ? "Please read" : ans.mode === "llm" ? "Answer · written from our sources" : "Answer · from our sources"}</span>
+            <p className="rag-text">{ans.answer}</p>
+            {ans.citations.length > 0 && <ol className="rag-src">{ans.citations.map((c) => <li key={c.n} value={c.n}>{c.title} <span>· {c.source}</span></li>)}</ol>}
+            <p className="kb-foot">Information only, not medical advice. Answers use only MediFast's own data{ans.mode === "llm" ? ", rephrased by a language model that must cite it" : ""}.</p>
+          </article>
+        )}
         {!res && <p className="sub" style={{ margin: "8px 0 40px" }}>Our catalog has exact brand, strength and form for each product{jan ? `, plus ${jan.toLocaleString("en-IN")} Jan Aushadhi generics with MRP` : ""}.</p>}
-        {res && !res.found && (
+        {res && !res.found && (!ans || ans.mode === "none") && (
           <div className="card kb-card"><h2>No information on “{res.query}” yet</h2><p className="sub">Try the brand name exactly as printed on the strip, or the salt name (for example <b>pantoprazole</b>).</p></div>
         )}
         {res?.found && (

@@ -36,6 +36,10 @@ export function loadConfig(over: Partial<Record<string, string>> = {}) {
       tileUrl: e.MAP_TILE_URL || "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
       attribution: e.MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/">CARTO</a>',
     },
+    // Optional free language model for RAG answers: any OpenAI-compatible endpoint.
+    // Ollama (free, offline): LLM_BASE_URL=http://localhost:11434/v1 LLM_MODEL=qwen2.5:3b
+    // Groq / OpenRouter free tiers also work (LLM_API_KEY). Unset: answers come straight from our data.
+    llm: e.LLM_BASE_URL && e.LLM_MODEL ? { baseUrl: e.LLM_BASE_URL, model: e.LLM_MODEL, apiKey: e.LLM_API_KEY || undefined } : null,
     botUsername: e.BOT_USERNAME ?? "",
     sessionSecret: e.SESSION_SECRET ?? "",
   };

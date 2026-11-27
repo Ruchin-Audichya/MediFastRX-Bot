@@ -140,6 +140,28 @@ fully offline.
 
 On Telegram, typing a 6-digit pincode sets the location, as an alternative to sharing it.
 
+## Late-night mode: opening hours
+
+Pharmacies store `hours` as `24x7` or `HH:MM-HH:MM`, in IST (`src/domain/hours.ts`). `pharmacies.nearby()` returns only shops open right now, so asks at 2 AM go only to shops that are open. Board rows show "Open 24 hours" or "Open till 11 pm". In demo mode, `ensureDemoNear()` (`src/domain/seed.ts`) creates 8 fictional, labelled shops (some 24×7) around any searched point with fewer than 3 open partners nearby. One network is made per ~3 km cell, with a hard cap.
+
+## RAG: retrieval-augmented answers (`src/rag/rag.ts`)
+
+```
+question → safety gate → FTS5/BM25 retrieval → optional free LLM → citation check → answer + sources
+```
+
+1. **Safety gate.** Deterministic regexes, run before anything else:
+   - emergency → 112/108;
+   - self-harm → Tele-MANAS 14416;
+   - dosing, combinations, pregnancy or children → refuse and refer to a doctor or pharmacist;
+   - "medicine for <symptom>" → refuse to recommend.
+   On Telegram, the emergency and self-harm checks run on every message.
+2. **Corpus.** One document per product, per salt, per Jan Aushadhi item, and per FAQ section (`data/faq.md`). They are indexed at startup into an in-memory FTS5 table using the Porter stemmer. Brand names in the query are expanded to their salts.
+3. **Generation (optional).** Uses any OpenAI-compatible `/chat/completions` endpoint (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`), e.g. Ollama locally, which is free and offline. The system prompt allows only the numbered sources, and every sentence must be cited.
+4. **Validation.** A reply with no citations, an out-of-range citation, dose-like text, an error or a timeout falls back to the extractive answer: the top passages verbatim, with sources.
+
+Exposed as `GET /api/public/ask?q=` (rate-limited), on the Medicines page, and in the bot for any message that looks like a question.
+
 ## Why these choices
 
 - **Telegram first:** no install for either side, push notifications for free, and an editable message is a natural live board. In India the equivalent at scale would be WhatsApp Business; the domain is channel-agnostic, so that's a new adapter, not a rewrite.

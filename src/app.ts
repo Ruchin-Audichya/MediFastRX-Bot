@@ -16,6 +16,8 @@ import { createCache, createHttp, type Fetcher } from "./net/http.ts";
 import { createPincodes, DEMO_PINCODES } from "./geo/pincode.ts";
 import { directoryProvider, networkProvider, onlineProvider } from "./find/providers.ts";
 import { createFinder } from "./find/find.ts";
+import { createKnowledgeBase } from "./kb/kb.ts";
+import { createRag } from "./rag/rag.ts";
 
 export const PERSONAS = {
   customer: { id: 1001, first_name: "Aarav", ref: STUDIO.customer },
@@ -44,6 +46,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
     directoryProvider(http, cache, { enabled: config.externalLookups }),
     onlineProvider(config.affiliates),
   ], { beforeSearch: demoNear });
+  const rag = createRag(db, catalog, createKnowledgeBase(catalog), { http, llm: config.llm });
   const extract = opts.extract ?? createExtractor({ anthropicKey: config.anthropicKey });
   const secret = config.sessionSecret || randomBytes(32).toString("hex");
 
@@ -70,7 +73,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
       mf, transport: "studio", token: "studio", botInfo: STUDIO_BOT, areas: AREAS, links: links.studio,
       adminIds: new Set([String(PERSONAS.admin.id)]), extract,
       download: async (_api, fileId) => fake.file(fileId) ?? Promise.reject(new Error("file not found")),
-      pincodes, demoNear,
+      pincodes, demoNear, rag,
     });
     fake.attach(bot.api);
     apis.studio = bot.api;
@@ -81,7 +84,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
   let live: ReturnType<typeof createBot> | null = null;
   if (config.telegram.token && config.telegram.mode !== "off") {
     live = createBot({
-      mf, transport: "live", token: config.telegram.token, areas: AREAS, links: links.live, adminIds: config.telegram.adminIds, extract, pincodes, demoNear,
+      mf, transport: "live", token: config.telegram.token, areas: AREAS, links: links.live, adminIds: config.telegram.adminIds, extract, pincodes, demoNear, rag,
       download: async (api, fileId) => {
         const file = await api.getFile(fileId);
         const res = await fetch(`https://api.telegram.org/file/bot${config.telegram.token}/${file.file_path}`);
@@ -104,7 +107,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
   }
 
   return {
-    config, db, mf, catalog, studio, live, links, secret, notifier, resetStudio, pincodes, finder, cache, demoNear,
+    config, db, mf, catalog, studio, live, links, secret, notifier, resetStudio, pincodes, finder, cache, demoNear, rag,
     stop() { clearInterval(tick); sim?.stop(); db.close(); },
   };
 }

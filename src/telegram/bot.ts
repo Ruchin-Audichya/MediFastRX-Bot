@@ -6,6 +6,7 @@ import { distanceM } from "../domain/geo.ts";
 import * as V from "./views.ts";
 import { createKnowledgeBase } from "../kb/kb.ts";
 import { isPincode, type Pincodes } from "../geo/pincode.ts";
+import { isQuestion, urgentGate, type Rag, type RagAnswer } from "../rag/rag.ts";
 
 export type BotDeps = {
   mf: MediFast;
@@ -20,6 +21,8 @@ export type BotDeps = {
   pincodes?: Pincodes;
   /** Demo mode only: make sure a fictional network exists around this point. */
   demoNear?: (p: { lat: number; lng: number }) => void;
+  /** Retrieval-augmented answers for free-form questions. */
+  rag?: Rag;
 };
 
 type Ctx = Context & { user: User };
@@ -406,6 +409,8 @@ export function createBot(deps: BotDeps) {
       } catch (e) { return fail(ctx, e); }
     }
     if (s && "await" in s && s.await === "partner") return partnerStep(ctx, s, text);
+    const urgent = urgentGate(text);
+    if (urgent) return ctx.reply(`🚑 <b>${V.esc(urgent.answer)}</b>`, HTML);
     if (GREETING.test(text) && text.length < 20) return reply(ctx, V.welcome(ctx.user.name));
     if (isPincode(text) && deps.pincodes) {
       const r = await deps.pincodes.lookup(text);
@@ -421,9 +426,20 @@ export function createBot(deps: BotDeps) {
     if (text.length > 600) return ctx.reply("That's long. Send up to about 10 medicine names.");
     const question = kb.intent(text);
     if (question) return reply(ctx, V.kbAnswer(kb, mf.catalog, question.intent, question.subject, undefined, deps.links));
+    if (deps.rag && isQuestion(text)) {
+      await ctx.replyWithChatAction("typing").catch(() => {});
+      return ctx.reply(ragHtml(await deps.rag.answer(text)), HTML);
+    }
     await handleMedicineText(ctx, text);
   });
 
   bot.catch((err) => console.error("[bot] unhandled", err.error));
   return bot;
+}
+
+/** A RAG answer as Telegram HTML: the answer, then the sources it used. */
+export function ragHtml(a: RagAnswer): string {
+  const icon = a.mode === "safety" ? "⚠️ " : "ℹ️ ";
+  const src = a.citations.length ? `\n\n<i>Sources: ${a.citations.map((c) => `[${c.n}] ${V.esc(c.title)} (${V.esc(c.source)})`).join("; ")}</i>` : "";
+  return `${icon}${V.esc(a.answer)}${src}\n\n<i>Information only, not medical advice.</i>`;
 }

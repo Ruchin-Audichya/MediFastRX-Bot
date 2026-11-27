@@ -447,3 +447,8 @@ button.kb-name:hover { color: var(--brand-ink); text-decoration: underline; }
 .live-rows .dir-actions { grid-column: 1 / -1; }
 @keyframes rise { from { transform: translateY(4px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .scan i::after, .live-rows li { animation: none; } }
+.kb-card.rag { margin-bottom: 16px; border-left: 4px solid var(--brand); }
+.kb-card.rag.safety { border-left-color: var(--no); background: var(--no-soft); }
+.rag-text { margin-top: 8px; font-size: 17px; white-space: pre-line; }
+.rag-src { margin: 12px 0 0; padding-left: 22px; font-size: 14px; color: var(--ink-2); }
+.rag-src span { color: var(--muted); }

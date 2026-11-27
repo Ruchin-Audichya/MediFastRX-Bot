@@ -139,6 +139,7 @@ export function createServer(app: App) {
     return { askId: ask.id };
   }));
 
+  api.get("/public/ask", findLimit, wrap(async (req) => app.rag.answer(String(req.query.q ?? ""))));
   api.get("/public/kb", wrap((req) => {
     const raw = String(req.query.q ?? "").trim().slice(0, 80);
     if (!raw) return { query: raw, found: false };
