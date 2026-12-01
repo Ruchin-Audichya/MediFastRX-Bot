@@ -21,7 +21,7 @@ export default function Desk() {
     try { await fn(); haptic(ok ? "success" : "light"); if (ok) setMsg(ok); await reload(); } catch (e: any) { setMsg(e.message); haptic("error"); }
   };
 
-  if (error) return <div className="mini"><div className="err">{error}</div></div>;
+  if (error) return <div className="mini"><div className="err">{error.message}</div></div>;
   if (!d) return <div className="mini"><div className="mini-head"><p className="hint">Opening your desk…</p></div></div>;
   const { pharmacy: ph, stats } = d;
   const waiting = d.open.filter((o: any) => o.state === "pending");

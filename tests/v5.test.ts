@@ -75,10 +75,10 @@ test("bug 2: a demo pharmacy whose person isn't at the desk is answered by the s
   assert.ok(studio, "the studio (human-driven) pharmacy received the request");
   let present = true;
   sim.onUnattended(studio.id, () => present);
-  t.mock.timers.tick(FALLBACK_MS - 1000);
+  const advance = async (ms: number) => { for (let i = 0; i < ms / 500; i++) { t.mock.timers.tick(500); await flush(); } };
+  await advance(FALLBACK_MS - 1000);
   assert.equal(w.mf.answers.get(studio.id)!.state, "pending", "a person at the desk gets the full window");
-  t.mock.timers.tick(5000);
-  for (let i = 0; i < 4; i++) { t.mock.timers.tick(1000); await flush(); }
+  await advance(6000);
   const r = w.mf.answers.get(studio.id)!;
   assert.equal(r.state, "answered", "no row stays on Checking… forever");
   assert.equal(r.channel, "simulated");
@@ -299,4 +299,32 @@ test("the server starts with no .env at all (defaults: demo on, bot off)", async
   const app = createApp(config, { extract: async () => "" });
   assert.equal(app.live, null);
   app.stop();
+});
+
+test("a console that moves next to a customer after they asked joins that open request", async () => {
+  const t = await boot();
+  const customer = await t.session();
+  const ask = (await t.call("/web/asks", { auth: customer, body: { items: [{ productId: "dolo-650", qty: 1 }], pin: JAIPUR_PIN, radiusKm: 2 } })).json.askId;
+  const late = await t.session();
+  const claim = await t.call("/web/pharmacy", { auth: late, body: { pin: JAIPUR_PIN } });
+  assert.deepEqual(claim.json.joined, [ask]);
+  const desk = (await t.call("/desk", { auth: late })).json;
+  assert.ok(desk.open.some((o: any) => o.ask.id === ask));
+  // Claiming again doesn't duplicate.
+  assert.deepEqual((await t.call("/web/pharmacy", { auth: late, body: { pin: JAIPUR_PIN } })).json.joined, []);
+  t.close();
+});
+
+test("bug 2b: presence is checked when the fallback fires, so a console that connects a moment late isn't answered for", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const w = world();
+  const sim = createSimulator(w.mf, { speed: 1, random: () => 0.5 });
+  const ask = w.mf.asks.create(w.customer.id, { items: [{ productId: "dolo-650", qty: 1 }], ...w.VAISHALI, radiusKm: 5 });
+  const studio = w.mf.asks.recipients(ask.id).find((r) => !w.mf.pharmacies.get(r.pharmacy_id)!.sim)!;
+  let present = false;
+  sim.onUnattended(studio.id, () => present);
+  present = true; // the console's live connection opens right after the request was created
+  for (let i = 0; i < 20; i++) { t.mock.timers.tick(500); await flush(); }
+  assert.equal(w.mf.answers.get(studio.id)!.state, "pending");
+  sim.stop();
 });

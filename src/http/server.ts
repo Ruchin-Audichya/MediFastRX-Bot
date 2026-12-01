@@ -38,7 +38,7 @@ export function createServer(app: App) {
           scriptSrc: ["'self'", "https://telegram.org"],
           styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
           fontSrc: ["'self'", "https://fonts.gstatic.com"],
-          imgSrc: ["'self'", "data:", "blob:", "https://*.basemaps.cartocdn.com", "https://*.tile.openstreetmap.org", ...(tileHost ? [tileHost] : [])],
+          imgSrc: ["'self'", "data:", "blob:", "https://*.basemaps.cartocdn.com", "https://tile.openstreetmap.org", "https://*.tile.openstreetmap.org", ...(tileHost ? [tileHost] : [])],
           connectSrc: ["'self'"],
           frameAncestors: ["'self'", "https://web.telegram.org", "https://*.telegram.org"],
           // Only on HTTPS deployments; on a LAN demo over http it would break every asset.
@@ -229,7 +229,8 @@ export function createServer(app: App) {
     const lat = +(loc.place.lat + 0.0011).toFixed(5), lng = +(loc.place.lng + 0.0011).toFixed(5);
     app.demoNear?.(loc.place);
     const ph = mf.pharmacies.claimDemo(u.id, { lat, lng, area: loc.place.pincode ? `${loc.place.place} (${loc.place.pincode})` : "Near you" }, req.body?.name);
-    return { pharmacy: { id: ph.id, name: ph.name, area: ph.area, lat: ph.lat, lng: ph.lng, demo: true } };
+    const joined = mf.asks.invite(ph.id);
+    return { pharmacy: { id: ph.id, name: ph.name, area: ph.area, lat: ph.lat, lng: ph.lng, demo: true }, joined };
   }));
 
   // ── Me

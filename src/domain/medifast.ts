@@ -330,6 +330,34 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
     });
   }
 
+  /**
+   * Add a pharmacy to open requests it is now in range of (a demo console that moved next to a
+   * customer after they asked). Same rules as createAsk: approved, accepting, open, in radius,
+   * not the customer's own shop, recipient cap respected. Returns the ask ids it joined.
+   */
+  function invite(pharmacyId: number) {
+    return transaction(db, () => {
+      const ph = pharmacies.get(pharmacyId);
+      if (!ph || ph.status !== "approved" || !ph.accepting || !openState(ph.hours, now()).open) return [];
+      const open = (q("SELECT * FROM asks WHERE status = 'open' AND expires_at > ?").all(now()) as any[]).map(parseAsk);
+      const joined: string[] = [];
+      const ins = q("INSERT OR IGNORE INTO recipients(ask_id, pharmacy_id, distance_m, state, draft, notified_at) VALUES (?,?,?,?,?,?)");
+      for (const ask of open) {
+        if (ask.customer_id === ph.owner_id) continue;
+        const d = distanceM(ask, ph);
+        if (d > ask.radius_km * 1000) continue;
+        const n = (q("SELECT COUNT(*) n FROM recipients WHERE ask_id = ?").get(ask.id) as { n: number }).n;
+        if (n >= LIM.maxRecipients) continue;
+        const r = ins.run(ask.id, ph.id, d, "pending", JSON.stringify(ask.items.map(() => null)), now());
+        if (!r.changes) continue;
+        log(ask.id, "ask.invited", null, { pharmacyId });
+        emit("ask.updated", { askId: ask.id });
+        joined.push(ask.id);
+      }
+      return joined;
+    });
+  }
+
   /** A new web search replaces the previous one: one browser session, one live request. */
   function cancelOpenOf(customerId: number) {
     const ids = (q("SELECT id FROM asks WHERE customer_id = ? AND status = 'open'").all(customerId) as { id: string }[]).map((r) => r.id);
@@ -609,7 +637,7 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
 
   return {
     catalog, users, drafts, saved, pharmacies, on, off, now, resetStudioActivity, resetAllActivity, limits: LIM,
-    asks: { create: createAsk, cancel: cancelAsk, cancelOpenOf, get: getAsk, recipients: recipientsOf, board, planFor, reserve },
+    asks: { create: createAsk, cancel: cancelAsk, cancelOpenOf, invite, get: getAsk, recipients: recipientsOf, board, planFor, reserve },
     answers: { mark, submit: answer, edit, setPrice, get: getRecipient },
     reservations: { get: getReservation, update: updateReservation, of: reservationsOf },
     setRef, tick, history,

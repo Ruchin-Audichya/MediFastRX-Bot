@@ -7,8 +7,16 @@ export type TelegramWebApp = {
   ready(): void;
   expand(): void;
   HapticFeedback?: { impactOccurred(s: string): void; notificationOccurred(s: string): void };
-  BackButton?: { show(): void; hide(): void; onClick(f: () => void): void };
+  BackButton?: { show(): void; hide(): void; onClick(f: () => void): void; offClick?(f: () => void): void };
+  themeParams?: Record<string, string>;
+  safeAreaInset?: { top: number; bottom: number; left: number; right: number };
+  onEvent?(e: string, f: () => void): void;
 };
+/**
+ * Who this browser tab is acting as. A customer and a pharmacist console can run side by side
+ * in one browser (the split-screen demo), so each role keeps its own anonymous session.
+ */
+export type Role = "customer" | "pharmacy";
 
 const PERSONA_KEY = "medifast.persona";
 export function persona(): string | null {
@@ -32,22 +40,24 @@ export const keyQuery = (sep = "?") => (studioKey() ? `${sep}key=${encodeURIComp
 
 export const tg = () => (window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null);
 
-const WEB_KEY = "medifast.webToken";
-function webToken(): string | null {
-  try { return localStorage.getItem(WEB_KEY); } catch { return null; }
+const WEB_KEY: Record<Role, string> = { customer: "medifast.webToken", pharmacy: "medifast.pharmacyToken" };
+function webToken(role: Role = "customer"): string | null {
+  try { return localStorage.getItem(WEB_KEY[role]); } catch { return null; }
 }
 /** Anonymous website session (no Telegram needed). The token never leaves this browser except to our API. */
-export async function ensureWebSession(): Promise<void> {
-  if (tg() || persona() || webToken()) return;
+export async function ensureWebSession(role: Role = "customer"): Promise<void> {
+  if (role === "customer" && (tg() || persona())) return;
+  if (webToken(role)) return;
   const { token } = await api<{ token: string }>("/web/session", {});
-  try { localStorage.setItem(WEB_KEY, token); } catch {}
+  try { localStorage.setItem(WEB_KEY[role], token); } catch {}
 }
 
-export function resetWebSession() {
-  try { localStorage.removeItem(WEB_KEY); } catch {}
+export function resetWebSession(role: Role = "customer") {
+  try { localStorage.removeItem(WEB_KEY[role]); } catch {}
 }
 
-export function authHeader(): string | null {
+export function authHeader(role: Role = "customer"): string | null {
+  if (role === "pharmacy") { const w = webToken("pharmacy"); return w ? `web ${w}` : null; }
   const app = tg();
   if (app) return `tma ${app.initData}`;
   const p = persona();
@@ -66,8 +76,9 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T = any>(path: string, body?: unknown, init: RequestInit = {}): Promise<T> {
-  const auth = authHeader();
+export type ApiInit = RequestInit & { as?: Role };
+export async function api<T = any>(path: string, body?: unknown, { as: role, ...init }: ApiInit = {}): Promise<T> {
+  const auth = authHeader(role);
   const res = await fetch(`/api${path}`, {
     method: body === undefined ? "GET" : "POST",
     ...init,
@@ -75,6 +86,7 @@ export async function api<T = any>(path: string, body?: unknown, init: RequestIn
     body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
   });
   const json = await res.json().catch(() => null);
+  if (res.status === 401 && role && json?.error?.code === "auth") resetWebSession(role); // stale token (e.g. a reset demo database)
   if (!res.ok) throw new ApiError(res.status, json?.error?.code ?? "error", json?.error?.message ?? `Request failed (${res.status})`);
   return json as T;
 }
@@ -85,6 +97,7 @@ export function loadTelegramSdk(): Promise<void> {
   // Website visitors and Studio personas aren't inside Telegram: don't make them wait for its SDK.
   // Telegram always launches Mini Apps with tgWebApp… parameters in the URL hash.
   if (!location.hash.includes("tgWebApp") && (persona() || webToken())) return Promise.resolve();
+  if (!location.hash.includes("tgWebApp") && !location.pathname.startsWith("/app")) return Promise.resolve();
   return new Promise((resolve) => {
     const s = document.createElement("script");
     s.src = "https://telegram.org/js/telegram-web-app.js";

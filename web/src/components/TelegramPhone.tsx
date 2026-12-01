@@ -3,7 +3,7 @@ import { TelegramHtml } from "./Html.tsx";
 import { Mark } from "./Logo.tsx";
 
 export type Button = { text: string; callback_data?: string; url?: string; web_app?: { url: string } };
-export type ChatMessage = { id: number; from: "bot" | "user"; text: string; html: boolean; inline: Button[][] | null; location?: { lat: number; lng: number }; photo?: boolean; date: number; edited?: number };
+export type ChatMessage = { id: number; from: "bot" | "user"; text: string; html: boolean; inline: Button[][] | null; location?: { lat: number; lng: number }; photo?: boolean; image?: string; date: number; edited?: number };
 export type ChatSnapshot = { messages: ChatMessage[]; replyKeyboard: { text: string; request_location?: boolean }[][] | null; toast: { text: string; alert: boolean; at: number } | null };
 
 type Props = {
@@ -81,6 +81,7 @@ export function TelegramPhone({ title, subtitle, chat, quick, onText, onPress, o
         {messages.map((m) => (
           <div key={m.id} className={`msg ${m.from}`}>
             <div className={`bubble${flash.has(m.id) ? " flash" : ""}`}>
+              {m.image && <img className="tg-photo" src={m.image} alt="Pack illustration" width={640} height={400} loading="lazy" />}
               {m.location ? "📍 Shared location" : m.html ? <TelegramHtml html={m.text} /> : m.text}
               <span className="meta">{m.edited ? "edited " : ""}{time(m.edited ?? m.date)}</span>
             </div>

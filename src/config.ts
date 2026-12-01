@@ -33,8 +33,10 @@ export function loadConfig(over: Partial<Record<string, string>> = {}) {
     affiliates: Object.fromEntries(Object.entries(e).filter(([k, v]) => k.startsWith("AFFILIATE_") && v).map(([k, v]) => [k.slice(10).toLowerCase(), String(v)])),
     // Map tiles: OpenStreetMap data needs no key. Set MAP_TILE_URL only to use a keyed provider (MapTiler, Stadia…).
     map: {
-      tileUrl: e.MAP_TILE_URL || "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-      attribution: e.MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/">CARTO</a>',
+      // OpenStreetMap's own tiles: free, keyless, fine for a demo's light traffic (tile usage policy:
+      // https://operations.osmfoundation.org/policies/tiles/). CARTO basemaps now need an API key.
+      tileUrl: e.MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      attribution: e.MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     },
     // Optional free language model for RAG answers: any OpenAI-compatible endpoint.
     // Ollama (free, offline): LLM_BASE_URL=http://localhost:11434/v1 LLM_MODEL=qwen2.5:3b

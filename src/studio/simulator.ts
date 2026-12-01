@@ -67,13 +67,11 @@ export function createSimulator(mf: MediFast, opts: { speed?: number; random?: (
     onUnattended(recipientId: number, present: () => boolean) {
       const r = mf.answers.get(recipientId);
       if (!r || !mf.pharmacies.get(r.pharmacy_id)?.demo) return;
-      // Speed 0 (tests, instant sims) still gives a person the full window.
+      // Speed 0 (tests, instant sims) still gives a person the full window. Presence is checked
+      // when the timer fires, not when the request is created: a console may connect a moment later.
       const scale = speed === 0 ? 1 : Math.min(1, speed);
-      const wait = (present() ? FALLBACK_MS : FALLBACK_MS / 3) * scale;
-      later(wait, () => {
-        const now = mf.answers.get(recipientId);
-        if (now?.state === "pending") play(recipientId, STAND_IN, 1500);
-      }, false);
+      const answer = () => { if (mf.answers.get(recipientId)?.state === "pending") play(recipientId, STAND_IN, 1500); };
+      later((FALLBACK_MS / 3) * scale, () => (present() ? later(((2 * FALLBACK_MS) / 3) * scale, answer, false) : answer()), false);
     },
     onReservation(reservationId: string, status: string) {
       if (status !== "held") return;
