@@ -7,6 +7,8 @@ import * as V from "./views.ts";
 import { createKnowledgeBase } from "../kb/kb.ts";
 import { isPincode, type Pincodes } from "../geo/pincode.ts";
 import { isQuestion, urgentGate, type Rag, type RagAnswer } from "../rag/rag.ts";
+import type { PriceGuides } from "../generic/prices.ts";
+import type { Kendras } from "../generic/kendras.ts";
 
 export type BotDeps = {
   mf: MediFast;
@@ -23,11 +25,16 @@ export type BotDeps = {
   demoNear?: (p: { lat: number; lng: number }) => void;
   /** Retrieval-augmented answers for free-form questions. */
   rag?: Rag;
+  /** Official price guide (Jan Aushadhi MRP, NPPA ceiling, quotes). */
+  prices?: PriceGuides;
+  /** Jan Aushadhi Kendras near a point. */
+  kendras?: Kendras;
 };
 
 type Ctx = Context & { user: User };
 type Flow =
   | { await: "price"; rid: number }
+  | { await: "generic" | "kendra" | "ask" }
   | { await: "partner"; step: "name" | "location" | "phone" | "license"; data: Record<string, any> }
   | { batch: { productId: string; qty: number }[] };
 
@@ -91,6 +98,24 @@ export function createBot(deps: BotDeps) {
     return reply(ctx, V.kbAnswer(kb, mf.catalog, "about", q, undefined, deps.links));
   });
   bot.command("privacy", (ctx) => reply(ctx, V.privacy));
+  bot.command("find", (ctx) => {
+    const q = String(ctx.match ?? "").trim();
+    if (q) return handleMedicineText(ctx, q);
+    return ctx.reply("🔎 Type the medicine name, e.g. <code>Dolo 650</code>. Add <code>x2</code> for two strips.", HTML);
+  });
+  bot.command("generic", (ctx) => {
+    const q = String(ctx.match ?? "").trim();
+    if (q) return showGeneric(ctx, q);
+    setState(ctx, { await: "generic" });
+    return ctx.reply("💊 Which medicine? Type the brand name as on the strip, e.g. <code>Telma 40</code>.", HTML);
+  });
+  bot.command("kendra", (ctx) => showKendras(ctx));
+  bot.command("ask", async (ctx) => {
+    const q = String(ctx.match ?? "").trim();
+    if (q && deps.rag) return ctx.reply(ragHtml(await deps.rag.answer(q)), HTML);
+    setState(ctx, { await: "ask" });
+    return ctx.reply("❓ Ask about a medicine, e.g. <i>Is Dolo same as Crocin?</i> or <i>Difference between Pan 40 and Pan D?</i>", HTML);
+  });
   bot.command("list", (ctx) => reply(ctx, V.listCard(mf, mf.drafts.get(ctx.user.id))));
   bot.command("meds", (ctx) => reply(ctx, V.savedCard(mf.saved.list(ctx.user.id))));
   bot.command("asks", (ctx) => reply(ctx, V.asksCard(mf, mf.history.asksOf(ctx.user.id, 6))));
@@ -131,7 +156,7 @@ export function createBot(deps: BotDeps) {
     if (lines.length === 1 && source === "typed") {
       const { result, qty, line } = lines[0];
       const name = line.replace(/\s*(x|×)\s*\d+$/i, "");
-      if (result.kind === "exact") return reply(ctx, V.productCard(result.product, qty));
+      if (result.kind === "exact") return reply(ctx, V.productCard(result.product, qty, deps.prices?.guide(result.product)));
       if (result.kind === "choose") return reply(ctx, V.chooser(result.reason, name, result.options, qty));
       return reply(ctx, V.notFound(name));
     }
@@ -155,6 +180,32 @@ export function createBot(deps: BotDeps) {
   async function showList(ctx: Ctx, note = "", inPlace = true) {
     const v = V.listCard(mf, mf.drafts.get(ctx.user.id), note);
     return inPlace && ctx.callbackQuery ? edit(ctx, v) : reply(ctx, v);
+  }
+
+  /** "Cheaper generic": resolve the name, then show the price guide (choices route to it too). */
+  async function showGeneric(ctx: Ctx, text: string) {
+    setState(ctx, null);
+    const r = mf.catalog.resolve(text);
+    if (r.kind === "exact") return showPrice(ctx, r.product.id);
+    if (r.kind === "choose") return reply(ctx, (() => { const v = V.chooser(r.reason, text, r.options); v.keyboard = rewire(v.keyboard!, "add:", "pg:"); return v; })());
+    return reply(ctx, V.notFound(text.slice(0, 40)));
+  }
+  async function showPrice(ctx: Ctx, productId: string) {
+    const p = mf.catalog.get(productId);
+    if (!p || !deps.prices) return;
+    if (p.schedule === "restricted") return ctx.reply("This is a habit-forming medicine. Please buy it only from a pharmacist with your prescription.");
+    return reply(ctx, V.priceCard(p, deps.prices.guide(p)));
+  }
+  /** "Kendras near me": uses the saved location, or asks for one first. */
+  async function showKendras(ctx: Ctx) {
+    const u = mf.users.get(ctx.user.id)!;
+    if (u.lat == null || u.lng == null || !deps.kendras) {
+      setState(ctx, { await: "kendra" });
+      return ctx.reply("🏪 Where are you? Share your location, or type your 6-digit pincode.", { reply_markup: new Keyboard().requestLocation("📍 Share location").resized().oneTime() });
+    }
+    deps.demoNear?.({ lat: u.lat, lng: u.lng });
+    await ctx.replyWithChatAction("find_location").catch(() => {});
+    return reply(ctx, V.kendraCard(await deps.kendras.nearby({ lat: u.lat, lng: u.lng }, 10, 5), u.place ?? "you"));
   }
 
   async function goAsk(ctx: Ctx) {
@@ -202,6 +253,12 @@ export function createBot(deps: BotDeps) {
       await showList(ctx, `✓ Added ${s.batch.length} medicine${s.batch.length > 1 ? "s" : ""}.`);
     }],
     [/^info:([\w-]+)$/, (ctx, m) => { const p = mf.catalog.get(m[1]); return p ? reply(ctx, V.kbAnswer(kb, mf.catalog, "about", p.brand, p, deps.links)) : undefined; }],
+    [/^menu:find$/, (ctx) => ctx.reply("🔎 Type the medicine name, e.g. <code>Dolo 650</code>. I'll show its price and ask pharmacies open near you.", HTML)],
+    [/^menu:generic$/, (ctx) => { setState(ctx, { await: "generic" }); return ctx.reply("💊 Which medicine? Type the brand name as on the strip, e.g. <code>Telma 40</code>.", HTML); }],
+    [/^menu:kendra$/, (ctx) => showKendras(ctx)],
+    [/^menu:ask$/, (ctx) => { setState(ctx, { await: "ask" }); return ctx.reply("❓ Ask about a medicine, e.g. <i>Is Dolo same as Crocin?</i>", HTML); }],
+    [/^pg:([\w-]+)(?::\d+)?$/, (ctx, m) => showPrice(ctx, m[1])],
+    [/^kn$/, (ctx) => showKendras(ctx)],
     [/^nope$/, (ctx) => edit(ctx, { text: "No problem. Type the name exactly as printed on the strip, or the salt name (for example <code>pantoprazole 40</code>)." })],
     [/^q:([\w-]+):(-?\d)$/, async (ctx, m) => { if (m[2] !== "0") mf.drafts.change(ctx.user.id, m[1], Number(m[2])); await showList(ctx); }],
     [/^rm:([\w-]+)$/, async (ctx, m) => { mf.drafts.remove(ctx.user.id, m[1]); await showList(ctx); }],
@@ -375,6 +432,7 @@ export function createBot(deps: BotDeps) {
     deps.demoNear?.({ lat, lng });
     mf.users.setLocation(ctx.user.id, { lat, lng, place: "your location" });
     await ctx.reply("📍 Got it.", removeKeyboard);
+    if (s && "await" in s && s.await === "kendra") { setState(ctx, null); return showKendras(ctx); }
     if (mf.drafts.get(ctx.user.id).length) await reply(ctx, confirmView(mf.users.get(ctx.user.id)!));
     else await ctx.reply("Now tell me which medicines you need.");
   });
@@ -411,6 +469,12 @@ export function createBot(deps: BotDeps) {
     if (s && "await" in s && s.await === "partner") return partnerStep(ctx, s, text);
     const urgent = urgentGate(text);
     if (urgent) return ctx.reply(`🚑 <b>${V.esc(urgent.answer)}</b>`, HTML);
+    if (s && "await" in s && s.await === "generic") return showGeneric(ctx, text);
+    if (s && "await" in s && s.await === "ask" && deps.rag) {
+      setState(ctx, null);
+      await ctx.replyWithChatAction("typing").catch(() => {});
+      return ctx.reply(ragHtml(await deps.rag.answer(text)), HTML);
+    }
     if (GREETING.test(text) && text.length < 20) return reply(ctx, V.welcome(ctx.user.name));
     if (isPincode(text) && deps.pincodes) {
       const r = await deps.pincodes.lookup(text);
@@ -418,6 +482,7 @@ export function createBot(deps: BotDeps) {
       deps.demoNear?.(r.place);
       mf.users.setLocation(ctx.user.id, { lat: r.place.lat, lng: r.place.lng, place: `${r.place.place} (${r.place.pincode})` });
       await ctx.reply(`📍 Looking around <b>${V.esc(r.place.place)}</b>, ${V.esc(r.place.pincode)}.`, { parse_mode: "HTML", reply_markup: { remove_keyboard: true } });
+      if (s && "await" in s && s.await === "kendra") { setState(ctx, null); return showKendras(ctx); }
       if (mf.drafts.get(ctx.user.id).length) return reply(ctx, confirmView(mf.users.get(ctx.user.id)!));
       // People often type the pincode before tapping "Add" on the card we just sent: point them back to it.
       const pending = s && "batch" in s;

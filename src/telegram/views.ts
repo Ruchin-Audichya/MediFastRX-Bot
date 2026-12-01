@@ -4,6 +4,8 @@ import { km } from "../domain/geo.ts";
 import type { Answer, Ask, Board, BoardRow, DraftItem, MediFast, Pharmacy, Recipient, Reservation } from "../domain/medifast.ts";
 import type { Area } from "../domain/seed.ts";
 import type { KnowledgeBase } from "../kb/kb.ts";
+import type { PriceGuide } from "../generic/prices.ts";
+import type { NearKendra } from "../generic/kendras.ts";
 
 export type View = { text: string; keyboard?: InlineKeyboard };
 export type Links = {
@@ -31,12 +33,66 @@ export function welcome(name: string): View {
   return {
     text:
       `<b>Hi ${esc(name.split(" ")[0])} 👋 I'm MediFast.</b>\n\n` +
-      `Need a medicine right now, even late at night? Tell me its name. I'll ask every pharmacy near you ` +
-      `<b>that is open now</b>, all at once, and you'll see who has it, live, within minutes. Reserve at one, pick up and pay at the counter.\n\n` +
-      `<b>Try it:</b> type a name like <code>Dolo 650</code>, paste your list, or send a photo of a printed prescription.\n\n` +
+      `Tell me a medicine name and I'll find it near you:\n` +
+      `📡 pharmacies <b>open now</b> answer live, within minutes\n` +
+      `💊 the cheaper <b>Jan Aushadhi generic</b> and its official price\n` +
+      `🏪 the <b>Jan Aushadhi Kendras</b> near you\n\n` +
+      `<b>Try it:</b> type <code>Dolo 650</code>, or send a photo of a printed prescription.\n\n` +
       `🚑 <i>Chest pain, breathing trouble, overdose or unconsciousness? Call 112 or 108 first.</i>`,
-    keyboard: new InlineKeyboard().text("🧾 My list", "list").text("💊 My medicines", "meds").row().text("📷 Scan a prescription", "scan").text("❓ How it works", "help"),
+    keyboard: mainMenu(),
   };
+}
+
+export const mainMenu = () =>
+  new InlineKeyboard()
+    .text("🔎 Find a medicine", "menu:find").text("💊 Cheaper generic", "menu:generic").row()
+    .text("🏪 Kendras near me", "menu:kendra").text("❓ Ask a question", "menu:ask").row()
+    .text("🧾 My list", "list").text("📷 Scan prescription", "scan").text("ℹ️ Help", "help");
+
+const rs = (n: number) => `₹${n % 1 ? n.toFixed(2) : n}`;
+
+/** One line for a medicine card: the cheapest official reference we have. */
+export function priceLine(g: PriceGuide | null | undefined): string {
+  if (!g) return "";
+  const bits: string[] = [];
+  if (g.generic) bits.push(`💊 Jan Aushadhi generic: <b>${rs(g.generic.mrp)}</b> for ${esc(g.generic.pack)}${g.generic.perUnit != null ? ` (${rs(g.generic.perUnit)} each)` : ""}`);
+  if (g.ceiling) bits.push(`⚖️ Legal max: ${rs(g.ceiling.perUnit)} per ${esc(g.ceiling.unitText.replace(/^1\s+/i, "").toLowerCase())} + GST`);
+  return bits.join("\n");
+}
+
+/** Price guide card: official numbers only, each with its source. */
+export function priceCard(p: Product, g: PriceGuide): View {
+  const lines = [`💰 <b>Price guide · ${esc(label(p))}</b>`, `<i>${esc(p.composition)}</i>`, ""];
+  if (g.generic) {
+    lines.push(`💊 <b>Jan Aushadhi generic</b>: ${esc(g.generic.name)}`);
+    lines.push(`   MRP <b>${rs(g.generic.mrp)}</b> for ${esc(g.generic.pack)}${g.generic.perUnit != null ? ` · ${rs(g.generic.perUnit)} each` : ""}`);
+  } else lines.push("💊 No Jan Aushadhi generic with exactly this composition, strength and form.");
+  if (g.ceiling) lines.push(`⚖️ <b>NPPA ceiling</b>: ${rs(g.ceiling.perUnit)} per ${esc(g.ceiling.unitText.replace(/^1\s+/i, "").toLowerCase())} (+ GST). No shop may charge more.`);
+  if (g.comparison) lines.push(`\n✅ The generic costs about <b>${g.comparison.savePct}% less</b> than the legal maximum per ${p.form === "capsule" ? "capsule" : "tablet"}.`);
+  if (g.quoted) lines.push(`🏪 Pharmacists on MediFast quoted <b>${rs(g.quoted.median)}</b> per strip (range ${rs(g.quoted.min)}–${rs(g.quoted.max)}, ${g.quoted.n} quote${g.quoted.n > 1 ? "s" : ""}, last ${g.quoted.days} days).`);
+  if (!g.generic && !g.ceiling && !g.quoted) lines.push("No official price data for this product yet.");
+  lines.push("", `<i>Sources: ${[g.generic && "PMBJP product MRP list", g.ceiling && `NPPA ${g.ceiling.so}`].filter(Boolean).join("; ") || "none"}. Generics have the same salt and strength; ask your doctor or pharmacist before switching.</i>`);
+  if (p.schedule === "rx") lines.push("<i>℞ The generic needs a prescription too.</i>");
+  return { text: lines.join("\n"), keyboard: new InlineKeyboard().text("🏪 Kendras near me", "kn").text("📡 Check pharmacies", `add:${p.id}:1`) };
+}
+
+/** Jan Aushadhi Kendras near the user, nearest first, with directions. */
+export function kendraCard(list: NearKendra[], place: string): View {
+  if (!list.length)
+    return { text: `🏪 I don't know any Jan Aushadhi Kendra within 10 km of <b>${esc(place)}</b> yet.\n\n<i>Official locator: janaushadhi.gov.in → Locate Kendra. Toll-free 1800 180 8080.</i>` };
+  const lines = [`🏪 <b>Jan Aushadhi Kendras near ${esc(place)}</b>`, ""];
+  const kb = new InlineKeyboard();
+  list.slice(0, 5).forEach((k, i) => {
+    lines.push(`${i + 1}. <b>${esc(k.name)}</b> · ${km(k.distanceM)}${k.approx ? " (approx.)" : ""}`);
+    if (k.address) lines.push(`   ${esc(k.address)}${k.pincode ? `, ${esc(k.pincode)}` : ""}`);
+    if (k.phone) lines.push(`   📞 ${esc(k.phone)}`);
+    const q = k.approx && k.address ? encodeURIComponent(`${k.address} ${k.pincode ?? ""}`) : `${k.lat},${k.lng}`;
+    kb.url(`📍 ${i + 1}. Directions`, `https://www.google.com/maps/search/?api=1&query=${q}`);
+    if (i % 2 === 1) kb.row();
+  });
+  const demo = list.some((k) => k.demo);
+  lines.push("", `<i>${demo ? "Demo: Kendras marked (demo) are fictional. " : ""}Kendras sell Jan Aushadhi generics at the official MRP. "approx." means placed by PIN code. Opening hours vary; call first at night.</i>`);
+  return { text: lines.join("\n"), keyboard: kb };
 }
 
 export const help: View = {
@@ -51,7 +107,7 @@ export const help: View = {
     `• No medical advice, no substitutions without you, no online payment.\n` +
     `• Habit-forming medicines aren't broadcast.\n\n` +
     `<b>Ask about a medicine</b> (no AI, from our data): <code>what is Pan D</code>, <code>brands of paracetamol</code>, <code>generic of Telma 40</code>.\n\n` +
-    `Commands: /list · /asks · /meds · /info · /scan · /privacy · /partner (for pharmacies)`,
+    `Commands: /find · /generic · /kendra · /ask · /list · /asks · /scan · /privacy · /partner (for pharmacies)`,
 };
 
 export const privacy: View = {
@@ -62,14 +118,16 @@ export const privacy: View = {
     `• Your location is stored only to find nearby pharmacies. Send /forget to erase your list, location and saved medicines.`,
 };
 
-export function productCard(p: Product, qty = 1): View {
+export function productCard(p: Product, qty = 1, guide?: PriceGuide | null): View {
   const parts = [`<b>${esc(label(p))}</b>${p.schedule === "rx" ? RX : ""}`, `<i>${esc(p.composition)}</i>`];
   if (p.schedule === "rx") parts.push("℞ Prescription medicine. Carry your prescription at pickup.");
-  parts.push("\nCheck this matches the strip or prescription, then add it.");
-  return {
-    text: parts.join("\n"),
-    keyboard: new InlineKeyboard().text(`✚ Add to list${qty > 1 ? ` (×${qty})` : ""}`, `add:${p.id}:${qty}`).text("ℹ️ About", `info:${p.id}`).row().text("Not this", "nope"),
-  };
+  const price = priceLine(guide);
+  if (price) parts.push("", price);
+  parts.push("\nCheck this matches the strip or prescription, then add it to ask pharmacies.");
+  const kb = new InlineKeyboard().text(`✚ Add to list${qty > 1 ? ` (×${qty})` : ""}`, `add:${p.id}:${qty}`).text("💰 Price & generic", `pg:${p.id}`).row();
+  if (p.schedule !== "restricted") kb.text("🏪 Kendras near me", "kn");
+  kb.text("ℹ️ About", `info:${p.id}`).text("Not this", "nope");
+  return { text: parts.join("\n"), keyboard: kb };
 }
 
 export function chooser(reason: string, query: string, options: Product[], qty = 1): View {

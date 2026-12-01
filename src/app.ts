@@ -78,7 +78,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
       mf, transport: "studio", token: "studio", botInfo: STUDIO_BOT, areas: AREAS, links: links.studio,
       adminIds: new Set([String(PERSONAS.admin.id)]), extract,
       download: async (_api, fileId) => fake.file(fileId) ?? Promise.reject(new Error("file not found")),
-      pincodes, demoNear, rag,
+      pincodes, demoNear, rag, prices, kendras,
     });
     fake.attach(bot.api);
     apis.studio = bot.api;
@@ -89,7 +89,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
   let live: ReturnType<typeof createBot> | null = null;
   if (config.telegram.token && config.telegram.mode !== "off") {
     live = createBot({
-      mf, transport: "live", token: config.telegram.token, areas: AREAS, links: links.live, adminIds: config.telegram.adminIds, extract, pincodes, demoNear, rag,
+      mf, transport: "live", token: config.telegram.token, areas: AREAS, links: links.live, adminIds: config.telegram.adminIds, extract, pincodes, demoNear, rag, prices, kendras,
       download: async (api, fileId) => {
         const file = await api.getFile(fileId);
         const res = await fetch(`https://api.telegram.org/file/bot${config.telegram.token}/${file.file_path}`);
