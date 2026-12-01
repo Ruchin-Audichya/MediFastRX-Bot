@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   `CREATE TABLE users(
      id INTEGER PRIMARY KEY,
      ref TEXT UNIQUE NOT NULL,            -- transport-qualified identity, e.g. live:12345, studio:customer
@@ -83,6 +83,8 @@ const MIGRATIONS: string[] = [
      lat REAL NOT NULL, lng REAL NOT NULL, approx INTEGER NOT NULL DEFAULT 1,
      source TEXT NOT NULL, demo INTEGER NOT NULL DEFAULT 0);
    CREATE INDEX kendras_pin ON kendras(pincode);`,
+  // v5: which channel an answer came from (simulated | web | telegram), shown on the board.
+  `ALTER TABLE recipients ADD COLUMN channel TEXT;`,
 ];
 
 export type DB = DatabaseSync;

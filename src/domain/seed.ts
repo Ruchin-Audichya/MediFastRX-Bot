@@ -50,18 +50,27 @@ const DEMO_NAMES = [
   "Sanjeevani Medicos", "LifeLine 24x7 Pharmacy", "Shree Balaji Medical Store", "Apna Chemist", "Care & Cure Pharmacy",
   "Jan Seva Medicals", "Night Owl Pharmacy", "Arogya Chemists", "Shiv Shakti Medical Hall", "City Care Medicos",
 ];
-const AUTO_CAP = 600; // upper bound on generated shops, so a public demo can't be used to fill the database
+export const AUTO_CAP = 600; // upper bound on generated shops, so a public demo can't be used to fill the database
+const PER_NETWORK = 8;
 const unit = (...parts: (string | number)[]) => createHash("sha256").update(parts.join("|")).digest().readUInt32BE(0) / 2 ** 32;
 
+/**
+ * Makes sure at least 3 participating demo pharmacies are listed within 2 km of the point
+ * (the default request radius). Networks are keyed by a ~1 km grid cell, so repeated searches
+ * nearby reuse them, and the total never exceeds AUTO_CAP.
+ */
 export function ensureDemoNear(mf: MediFast, point: Point): number {
-  if (mf.pharmacies.nearby(point, 5).length >= 3) return 0;
-  // One network per ~3 km grid cell, so nearby searches reuse it.
-  const cell = `${(Math.round(point.lat * 30) / 30).toFixed(3)},${(Math.round(point.lng * 30) / 30).toFixed(3)}`;
+  // Count every listed shop, open or closed: at 2 AM (or when shops are busy) the network exists,
+  // it is just closed, and inventing more open shops would hide the open-now filter.
+  if (mf.pharmacies.around(point, 2, 3).length >= 3) return 0;
+  const cell = `${(Math.round(point.lat * 100) / 100).toFixed(2)},${(Math.round(point.lng * 100) / 100).toFixed(2)}`;
   if (mf.users.byRef(`sim:auto:${cell}:0`)) return 0;
-  if (mf.pharmacies.list().filter((p) => p.demo).length >= AUTO_CAP) return 0;
+  const auto = mf.pharmacies.list().filter((p) => p.demo && p.license.startsWith("DEMO-AUTO")).length;
+  const room = Math.min(PER_NETWORK, AUTO_CAP - auto);
+  if (room <= 0) return 0;
   let made = 0;
-  for (let i = 0; i < 8; i++) {
-    const r = (0.25 + 2.6 * unit(cell, i, "r")) / 111; // 250 m to ~2.9 km, in degrees of latitude
+  for (let i = 0; i < room; i++) {
+    const r = (0.2 + 1.6 * unit(cell, i, "r")) / 111; // 200 m to 1.8 km, in degrees of latitude
     const a = 2 * Math.PI * unit(cell, i, "a");
     const lat = point.lat + r * Math.cos(a), lng = point.lng + (r * Math.sin(a)) / Math.cos((point.lat * Math.PI) / 180);
     const name = `${DEMO_NAMES[(i + Math.floor(unit(cell) * 10)) % DEMO_NAMES.length]} (demo)`;
@@ -71,7 +80,7 @@ export function ensureDemoNear(mf: MediFast, point: Point): number {
       owner.id,
       { name, area: "Near you", address: "Fictional demo address", lat, lng, phone: `+9100000${String(Math.floor(unit(cell, i, "p") * 99999)).padStart(5, "0")}`, license: `DEMO-AUTO-${i}` },
       { demo: true, approved: true, hours: i % 3 === 0 || /24x7|Night/.test(name) ? "24x7" : "9:00-23:00",
-        sim: { reply: 0.8 + 0.2 * unit(cell, i, "reply"), delay: 6 + Math.round(20 * unit(cell, i, "d")), stock: 0.45 + 0.4 * unit(cell, i, "s") } },
+        sim: { reply: 0.85 + 0.15 * unit(cell, i, "reply"), delay: 5 + Math.round(16 * unit(cell, i, "d")), stock: 0.45 + 0.4 * unit(cell, i, "s") } },
     );
     made++;
   }

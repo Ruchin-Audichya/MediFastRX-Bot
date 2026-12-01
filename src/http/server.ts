@@ -12,6 +12,8 @@ import { PERSONAS, type App, type PersonaKey } from "../app.ts";
 import { verifyInitData } from "./auth.ts";
 import { createKnowledgeBase } from "../kb/kb.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { packPhoto, packPng, packSvg, readPhoto, type PackSide } from "../packs/pack.ts";
+import { GROUPS } from "../kb/kb.ts";
 
 type Req = Request & { user?: User };
 const WEB_DIST = fileURLToPath(new URL("../../web/dist", import.meta.url));
@@ -19,6 +21,9 @@ const SAMPLE_RX = fileURLToPath(new URL("../../data/demo-prescription.png", impo
 
 export function createServer(app: App) {
   const { mf, config } = app;
+  const demo = config.demo.enabled;
+  /** Demo mode is shared by a whole classroom behind one IP, so its per-IP limits are generous. */
+  const per = (realLimit: number, demoLimit: number) => (demo ? demoLimit : realLimit);
   const kb = createKnowledgeBase(mf.catalog);
   // Allow images from the configured tile server ({s} subdomains become a wildcard).
   const tileHost = (() => { try { return new URL(config.map.tileUrl.replace("{s}", "a")).origin.replace(/^https:\/\/a\./, "https://*."); } catch { return ""; } })();
@@ -108,7 +113,8 @@ export function createServer(app: App) {
     metrics: mf.history.metrics(),
   })));
   // ── Find: medicine + pincode → where to get it (the core flow).
-  const findLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false });
+  const tooMany = (_req: Request, res: Response) => res.status(429).json({ error: { code: "rate-limited", message: "Too many requests from this connection. Please wait a minute and try again." } });
+  const findLimit = rateLimit({ windowMs: 60_000, limit: per(60, 600), standardHeaders: "draft-8", legacyHeaders: false, handler: tooMany });
   api.get("/find", findLimit, wrap(async (req) => app.finder({
     q: String(req.query.q ?? ""), productId: String(req.query.id ?? "") || undefined, pin: String(req.query.pin ?? "") || undefined,
     ...(req.query.lat && req.query.lng ? { lat: Number(req.query.lat), lng: Number(req.query.lng) } : {}),
@@ -130,8 +136,8 @@ export function createServer(app: App) {
   }));
 
   // ── Website visitors can ask pharmacies too (no Telegram needed). Limits stop abuse.
-  const sessionLimit = rateLimit({ windowMs: 3_600_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false });
-  const webAskLimit = rateLimit({ windowMs: 3_600_000, limit: 6, standardHeaders: "draft-8", legacyHeaders: false,
+  const sessionLimit = rateLimit({ windowMs: 3_600_000, limit: per(20, 400), standardHeaders: "draft-8", legacyHeaders: false, handler: tooMany });
+  const webAskLimit = rateLimit({ windowMs: 3_600_000, limit: per(6, 400), standardHeaders: "draft-8", legacyHeaders: false,
     handler: (_req, res) => res.status(429).json({ error: { code: "rate-limited", message: "Too many requests from this connection. Please try again in an hour." } }) });
   api.post("/web/session", sessionLimit, wrap(() => {
     const token = randomBytes(24).toString("hex");
@@ -146,8 +152,46 @@ export function createServer(app: App) {
     if (!loc.ok) return fail(400, "bad-pincode", "Enter a valid 6-digit pincode, or share your location.");
     const radiusKm = [1, 2, 5].includes(Number(req.body?.radiusKm)) ? Number(req.body.radiusKm) : 2;
     app.demoNear?.(loc.place);
+    // One browser, one live request: a new search replaces the previous open one.
+    mf.asks.cancelOpenOf(u.id);
     const ask = mf.asks.create(u.id, { items, lat: loc.place.lat, lng: loc.place.lng, place: loc.place.pincode ? `${loc.place.place} (${loc.place.pincode})` : "your location", radiusKm });
     return { askId: ask.id };
+  }));
+
+  // ── Map before any request: participating pharmacies around a point, with open-now status.
+  api.get("/pharmacies/near", findLimit, wrap(async (req) => {
+    const here = req.query.lat && req.query.lng ? pointPlace(Number(req.query.lat), Number(req.query.lng)) : null;
+    const loc = here ? { ok: true as const, place: here } : await app.pincodes.lookup(String(req.query.pin ?? ""));
+    if (!loc.ok) return fail(400, "bad-location", "Enter a valid 6-digit pincode, or share your location.");
+    app.demoNear?.(loc.place);
+    const radiusKm = [1, 2, 5].includes(Number(req.query.radiusKm)) ? Number(req.query.radiusKm) : 5;
+    const list = mf.pharmacies.around(loc.place, radiusKm, 40);
+    return {
+      place: loc.place, radiusKm, demo,
+      pharmacies: list.map(({ pharmacy: p, distance, open }) => ({
+        id: p.id, name: p.name, area: p.area, lat: p.lat, lng: p.lng, distanceM: Math.round(distance), demo: !!p.demo,
+        hours: p.hours, open: open.open && !!p.accepting, allDay: open.allDay, openLabel: p.accepting ? open.label : "Not taking requests now",
+      })),
+    };
+  }));
+
+  // ── Pack illustrations (generated; never brand photos). A team photo in data/packs/ wins if present.
+  api.get(/^\/pack\/([a-z0-9-]+)\/(front|back)\.(svg|png)$/, wrap(async (req, res) => {
+    const [id, side, ext] = [req.params[0], req.params[1] as PackSide, req.params[2]];
+    const p = mf.catalog.get(String(id)) ?? fail(404, "not-found", "That medicine isn't in our catalog.");
+    const photo = packPhoto(p.id, side);
+    res.setHeader("cache-control", "public, max-age=86400");
+    if (photo) { res.type(photo.mime).send(readPhoto(photo.path)); return; }
+    const g = app.prices.guide(p).generic;
+    const svg = packSvg(p, side, { genericName: g?.name, genericMrp: g?.mrp, genericPack: g?.pack, group: GROUPS[p.category] ?? null });
+    if (ext === "svg") { res.type("image/svg+xml").send(svg); return; }
+    const png = await packPng(svg);
+    if (!png) return fail(503, "no-renderer", "PNG rendering isn't available on this server.");
+    res.type("image/png").send(png);
+  }));
+  api.get("/pack/:id", wrap((req) => {
+    const p = mf.catalog.get(String(req.params.id)) ?? fail(404, "not-found", "That medicine isn't in our catalog.");
+    return { front: `/api/pack/${p.id}/front.svg`, back: `/api/pack/${p.id}/back.svg`, photo: { front: !!packPhoto(p.id, "front"), back: !!packPhoto(p.id, "back") } };
   }));
 
   api.get("/public/ask", findLimit, wrap(async (req) => app.rag.answer(String(req.query.q ?? ""))));
@@ -171,6 +215,21 @@ export function createServer(app: App) {
     const r = mf.catalog.resolve(String(req.query.q ?? "").slice(0, 80));
     const view = (p: any) => ({ id: p.id, label: label(p), composition: p.composition, schedule: p.schedule });
     return r.kind === "exact" ? { kind: r.kind, product: view(r.product) } : r.kind === "choose" ? { kind: r.kind, reason: r.reason, options: r.options.map(view) } : r;
+  }));
+
+  // ── Web pharmacist console (demo only): play one fictional pharmacy placed near you.
+  api.post("/web/pharmacy", sessionLimit, wrap(async (req) => {
+    if (!demo) return fail(403, "demo-only", "The web pharmacist console is part of the demo. Real pharmacies join through /partner in Telegram.");
+    const u = need(req);
+    if (u.transport !== "web") return fail(403, "web-only", "Use the pharmacist console from a browser session.");
+    const here = req.body?.lat != null && req.body?.lng != null ? pointPlace(Number(req.body.lat), Number(req.body.lng)) : null;
+    const loc = here ? { ok: true as const, place: here } : await app.pincodes.lookup(String(req.body?.pin ?? ""));
+    if (!loc.ok) return fail(400, "bad-location", "Enter a valid 6-digit pincode, or share your location.");
+    // ~150 m north-east of the point: always inside a 1 km request, never on top of the customer's pin.
+    const lat = +(loc.place.lat + 0.0011).toFixed(5), lng = +(loc.place.lng + 0.0011).toFixed(5);
+    app.demoNear?.(loc.place);
+    const ph = mf.pharmacies.claimDemo(u.id, { lat, lng, area: loc.place.pincode ? `${loc.place.place} (${loc.place.pincode})` : "Near you" }, req.body?.name);
+    return { pharmacy: { id: ph.id, name: ph.name, area: ph.area, lat: ph.lat, lng: ph.lng, demo: true } };
   }));
 
   // ── Me
@@ -236,9 +295,10 @@ export function createServer(app: App) {
   }));
   const rid = (req: Req) => Number(req.params.id);
   api.post("/desk/recipients/:id/mark", wrap((req) => {
+    const u = need(req);
     const answer = String(req.body?.answer) as Answer;
     if (!ANSWERS.includes(answer)) fail(400, "bad-answer", "Unknown answer.");
-    mf.answers.mark(rid(req), need(req).id, Number(req.body?.index), answer);
+    mf.answers.mark(rid(req), u.id, Number(req.body?.index), answer);
     return { ok: true };
   }));
   api.post("/desk/recipients/:id/submit", wrap((req) => {
@@ -250,9 +310,10 @@ export function createServer(app: App) {
   api.post("/desk/recipients/:id/edit", wrap((req) => { mf.answers.edit(rid(req), need(req).id); return { ok: true }; }));
   api.post("/desk/recipients/:id/price", wrap((req) => { mf.answers.setPrice(rid(req), need(req).id, req.body?.price == null ? null : Number(req.body.price)); return { ok: true }; }));
   api.post("/desk/reservations/:id", wrap((req) => {
+    const u = need(req);
     const to = String(req.body?.status);
     if (!["ready", "collected", "declined"].includes(to)) fail(400, "bad-status", "Unknown status.");
-    mf.reservations.update(String(req.params.id), need(req).id, to as "ready");
+    mf.reservations.update(String(req.params.id), u.id, to as "ready");
     return { ok: true };
   }));
   api.post("/desk/accepting", wrap((req) => ({ accepting: !!mf.pharmacies.setAccepting(need(req).id, !!req.body?.on).accepting })));
@@ -264,9 +325,10 @@ export function createServer(app: App) {
     return { metrics: mf.history.metrics(), pharmacies: mf.pharmacies.list().map((p) => ({ ...p, sim: undefined, stats: mf.pharmacies.stats(p.id) })) };
   }));
   api.post("/admin/pharmacies/:id", wrap((req) => {
+    const a = admin(req);
     const d = String(req.body?.decision);
     if (!["approved", "rejected", "suspended"].includes(d)) fail(400, "bad-decision", "Unknown decision.");
-    return mf.pharmacies.review(Number(req.params.id), admin(req).id, d as "approved");
+    return mf.pharmacies.review(Number(req.params.id), a.id, d as "approved");
   }));
 
   // ── Live updates (SSE). Events carry ids only; clients refetch what they're allowed to see.
@@ -275,19 +337,24 @@ export function createServer(app: App) {
     if (!u) return res.status(401).end();
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" });
     res.write("retry: 2000\n\n");
-    const ph = mf.pharmacies.byOwner(u.id);
+    const leave = app.present.enter(u.id);
+    // Looked up per event: a console may claim its pharmacy after connecting.
+    const phNow = () => mf.pharmacies.byOwner(u.id);
     const send = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
     const mineAsk = (askId: string) => {
       const a = mf.asks.get(askId);
-      return a && (a.customer_id === u.id || u.is_admin || (ph && mf.asks.recipients(askId).some((r) => r.pharmacy_id === ph.id)));
+      if (!a) return false;
+      if (a.customer_id === u.id || u.is_admin) return true;
+      const ph = phNow();
+      return !!ph && mf.asks.recipients(askId).some((r) => r.pharmacy_id === ph.id);
     };
     const offs: (() => void)[] = [];
     const sub = (k: any, fn: (e: any) => void) => { mf.on(k, fn); offs.push(() => mf.off(k, fn)); };
     for (const k of ["ask.created", "ask.updated", "ask.closed"]) sub(k, (e) => mineAsk(e.askId) && send("ask", e));
     sub("recipient.changed", (e) => { const r = mf.answers.get(e.recipientId); r && mineAsk(r.ask_id) && send("ask", { askId: r.ask_id }); });
-    sub("reservation.changed", (e) => { const r = mf.reservations.get(e.reservationId); r && (r.customer_id === u.id || r.pharmacy_id === ph?.id || u.is_admin) && send("reservation", e); });
+    sub("reservation.changed", (e) => { const r = mf.reservations.get(e.reservationId); r && (r.customer_id === u.id || r.pharmacy_id === phNow()?.id || u.is_admin) && send("reservation", e); });
     const ping = setInterval(() => res.write(": ping\n\n"), 20_000);
-    req.on("close", () => { clearInterval(ping); offs.forEach((f) => f()); });
+    req.on("close", () => { clearInterval(ping); offs.forEach((f) => f()); leave(); });
   });
 
   // ── Demo Studio: drives the real bot over the in-process transport.
@@ -321,16 +388,49 @@ export function createServer(app: App) {
       };
       const onAsk = (e: { askId: string }) => res.write(`event: ask\ndata: ${JSON.stringify(e)}\n\n`);
       studio.fake.events.on("change", onChange);
+      const pharmacist = mf.users.byRef(PERSONAS.pharmacist.ref);
+      const leave = pharmacist ? app.present.enter(pharmacist.id) : () => {};
       mf.on("ask.updated", onAsk); mf.on("ask.created", onAsk); mf.on("ask.closed", onAsk);
       const ping = setInterval(() => res.write(": ping\n\n"), 20_000);
       req.on("close", () => {
         clearInterval(ping);
         studio.fake.events.off("change", onChange);
+        leave();
         mf.off("ask.updated", onAsk); mf.off("ask.created", onAsk); mf.off("ask.closed", onAsk);
       });
     });
     api.post("/studio/reset", studioLimit, wrap(() => { app.resetStudio(); return { ok: true }; }));
   }
+  // ── Demo controls (demo mode only; locked with STUDIO_PASSWORD like Studio).
+  if (demo) {
+    const ctl = express.Router();
+    ctl.use((req, res, next) => (studioOpen(req) ? next() : res.status(401).json({ error: { code: "studio-locked", message: "Demo controls are password-protected." } })));
+    ctl.use(rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: "draft-8", legacyHeaders: false, handler: tooMany }));
+    const state = () => {
+      const sims = mf.pharmacies.list("approved").filter((p) => p.demo && p.sim);
+      return {
+        now: mf.now(), offsetMs: app.clock.offset, speed: app.sim?.speed ?? 1,
+        busy: sims.length > 0 && sims.every((p) => !p.accepting),
+        pharmacies: mf.pharmacies.list("approved").length, metrics: mf.history.metrics(),
+      };
+    };
+    ctl.get("/state", wrap(() => state()));
+    ctl.post("/reset", wrap(() => { mf.resetAllActivity(); app.resetStudio(); app.clock.offset = 0; app.sim?.setSpeed(config.demo.speed); return state(); }));
+    ctl.post("/clock", wrap((req) => {
+      // {at: "02:00"} jumps to that time today in IST; {at: null} goes back to real time.
+      const at = req.body?.at == null ? null : String(req.body.at);
+      if (at === null) { app.clock.offset = 0; return state(); }
+      const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(at) ?? fail(400, "bad-time", "Use HH:MM, e.g. 02:00.");
+      const real = mf.now() - app.clock.offset;
+      const istMidnight = Math.floor((real + 330 * 60_000) / 86_400_000) * 86_400_000 - 330 * 60_000;
+      app.clock.offset = istMidnight + (Number(m[1]) * 60 + Number(m[2])) * 60_000 - real;
+      return state();
+    }));
+    ctl.post("/busy", wrap((req) => { mf.pharmacies.setSimulatedAccepting(!req.body?.on); return state(); }));
+    ctl.post("/speed", wrap((req) => { const s = Number(req.body?.speed); if (!(s >= 0 && s <= 4)) fail(400, "bad-speed", "Speed is 0–4."); app.sim?.setSpeed(s); return state(); }));
+    api.use("/demo", ctl);
+  }
+
   api.get("/sample-prescription.png", (_req, res) => res.sendFile(SAMPLE_RX));
 
   api.use((_req, res) => res.status(404).json({ error: { code: "not-found", message: "No such endpoint." } }));

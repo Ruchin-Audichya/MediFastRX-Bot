@@ -1,4 +1,5 @@
-import { Bot, InlineKeyboard, Keyboard, type Context, type Api } from "grammy";
+import { Bot, InlineKeyboard, InputFile, Keyboard, type Context, type Api } from "grammy";
+import type { Product } from "../catalog/catalog.ts";
 import type { UserFromGetMe } from "grammy/types";
 import { DomainError, type MediFast, type Plan, type Transport, type User } from "../domain/medifast.ts";
 import type { Area } from "../domain/seed.ts";
@@ -29,6 +30,8 @@ export type BotDeps = {
   prices?: PriceGuides;
   /** Jan Aushadhi Kendras near a point. */
   kendras?: Kendras;
+  /** Pack illustration as PNG (generated, never a brand photo). Null skips the photo. */
+  packPhoto?: (p: Product) => Promise<Buffer | null>;
 };
 
 type Ctx = Context & { user: User };
@@ -156,7 +159,10 @@ export function createBot(deps: BotDeps) {
     if (lines.length === 1 && source === "typed") {
       const { result, qty, line } = lines[0];
       const name = line.replace(/\s*(x|×)\s*\d+$/i, "");
-      if (result.kind === "exact") return reply(ctx, V.productCard(result.product, qty, deps.prices?.guide(result.product)));
+      if (result.kind === "exact") {
+        await sendPack(ctx, result.product);
+        return reply(ctx, V.productCard(result.product, qty, deps.prices?.guide(result.product)));
+      }
       if (result.kind === "choose") return reply(ctx, V.chooser(result.reason, name, result.options, qty));
       return reply(ctx, V.notFound(name));
     }
@@ -175,6 +181,15 @@ export function createBot(deps: BotDeps) {
     } else if (source === "scan") await ctx.reply(`${head}`, HTML);
     for (const l of lines) if (l.result.kind === "choose") await reply(ctx, V.chooser(l.result.reason, l.line, l.result.options, l.qty));
     if (unknown.length) await ctx.reply(`Couldn't match: ${unknown.map((u) => `<code>${V.esc(u.slice(0, 40))}</code>`).join(", ")}. Type them as printed on the strip.`, HTML);
+  }
+
+  /** Best effort: a failed render or upload never blocks the medicine card. */
+  async function sendPack(ctx: Ctx, p: Product) {
+    if (!deps.packPhoto || p.schedule === "restricted") return;
+    try {
+      const png = await deps.packPhoto(p);
+      if (png) await ctx.replyWithPhoto(new InputFile(png, `${p.id}.png`), { caption: "Pack illustration, not the actual pack" });
+    } catch { /* ignore */ }
   }
 
   async function showList(ctx: Ctx, note = "", inPlace = true) {
