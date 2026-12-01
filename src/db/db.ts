@@ -76,6 +76,13 @@ const MIGRATIONS: string[] = [
    CREATE TABLE cache(key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at INTEGER NOT NULL);`,
   // v3: opening hours ("24x7" or "HH:MM-HH:MM"), shown to customers at night.
   `ALTER TABLE pharmacies ADD COLUMN hours TEXT;`,
+  // v4: Jan Aushadhi Kendras (PMBJP store directory). Located by PIN code unless coordinates are known.
+  `CREATE TABLE kendras(
+     code TEXT PRIMARY KEY,
+     name TEXT NOT NULL, address TEXT, district TEXT, state TEXT, pincode TEXT, phone TEXT,
+     lat REAL NOT NULL, lng REAL NOT NULL, approx INTEGER NOT NULL DEFAULT 1,
+     source TEXT NOT NULL, demo INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX kendras_pin ON kendras(pincode);`,
 ];
 
 export type DB = DatabaseSync;

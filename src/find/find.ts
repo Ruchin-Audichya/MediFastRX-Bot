@@ -4,6 +4,7 @@
 import { label, type Catalog, type Product } from "../catalog/catalog.ts";
 import type { Pincodes, PinPlace } from "../geo/pincode.ts";
 import { runProviders, type FindContext, type ProviderOutcome } from "./providers.ts";
+import type { PriceGuide } from "../generic/prices.ts";
 
 type ProviderLike = { id: string; run: (c: FindContext) => Promise<ProviderOutcome<any>> };
 export const productView = (p: Product) => ({ id: p.id, label: label(p), brand: p.brand, composition: p.composition, form: p.form, schedule: p.schedule, unit: p.unit, generic: p.generic });
@@ -12,8 +13,8 @@ export type FindResponse =
   | { stage: "need-medicine" }
   | { stage: "not-found"; query: string }
   | { stage: "choose"; query: string; reason: string; options: ReturnType<typeof productView>[] }
-  | { stage: "need-location"; product: ReturnType<typeof productView>; error?: "invalid" | "not-found" | "unavailable" }
-  | { stage: "results"; product: ReturnType<typeof productView>; place: PinPlace; providers: ProviderOutcome<any>[]; tookMs: number };
+  | { stage: "need-location"; product: ReturnType<typeof productView>; prices: PriceGuide | null; error?: "invalid" | "not-found" | "unavailable" }
+  | { stage: "results"; product: ReturnType<typeof productView>; prices: PriceGuide | null; place: PinPlace; providers: ProviderOutcome<any>[]; tookMs: number };
 
 async function locateWith(pincodes: Pincodes, input: { pin?: string; lat?: number; lng?: number }) {
   if (input.lat != null && input.lng != null) {
@@ -24,7 +25,7 @@ async function locateWith(pincodes: Pincodes, input: { pin?: string; lat?: numbe
   return pin ? pincodes.lookup(pin) : null;
 }
 
-export function createFinder(catalog: Catalog, pincodes: Pincodes, providers: ProviderLike[], opts: { beforeSearch?: (p: { lat: number; lng: number }) => void } = {}) {
+export function createFinder(catalog: Catalog, pincodes: Pincodes, providers: ProviderLike[], opts: { beforeSearch?: (p: { lat: number; lng: number }) => void; prices?: (p: Product) => PriceGuide } = {}) {
   return async function find(input: { q?: string; productId?: string; pin?: string; lat?: number; lng?: number }): Promise<FindResponse> {
     const t0 = Date.now();
     const locate = (i: typeof input) => locateWith(pincodes, i);
@@ -39,11 +40,12 @@ export function createFinder(catalog: Catalog, pincodes: Pincodes, providers: Pr
       product = r.product;
     }
     const loc = await locate(input);
-    if (!loc) return { stage: "need-location", product: productView(product) };
-    if (!loc.ok) return { stage: "need-location", product: productView(product), error: loc.reason };
+    const prices = opts.prices?.(product) ?? null;
+    if (!loc) return { stage: "need-location", product: productView(product), prices };
+    if (!loc.ok) return { stage: "need-location", product: productView(product), prices, error: loc.reason };
     opts.beforeSearch?.(loc.place);
     const outcomes = await runProviders(providers, { product, point: loc.place, place: loc.place.place });
-    return { stage: "results", product: productView(product), place: loc.place, providers: outcomes, tookMs: Date.now() - t0 };
+    return { stage: "results", product: productView(product), prices, place: loc.place, providers: outcomes, tookMs: Date.now() - t0 };
   };
 }
 export type Finder = ReturnType<typeof createFinder>;

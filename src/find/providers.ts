@@ -5,6 +5,7 @@ import type { Product } from "../catalog/catalog.ts";
 import type { MediFast } from "../domain/medifast.ts";
 import { distanceM, type Point } from "../domain/geo.ts";
 import type { Cache, Http } from "../net/http.ts";
+import type { Kendras, NearKendra } from "../generic/kendras.ts";
 
 export type Verification =
   | "pharmacist-confirms"   // a participating pharmacist answers this specific request
@@ -125,4 +126,19 @@ export async function runProviders<T extends { id: string; run: (c: FindContext)
       return { id: p.id, status: "unavailable", verification: "not-checked", message: "Something went wrong with this source." } as ProviderOutcome<never>;
     }
   }));
+}
+
+export type KendraResult = { kind: "kendras"; kendras: NearKendra[]; radiusKm: number };
+
+/** Jan Aushadhi Kendras (government generic medicine stores) near the point. Location and contact only. */
+export function kendraProvider(kendras: Kendras) {
+  return {
+    id: "kendras" as const,
+    async run({ point }: FindContext): Promise<ProviderOutcome<KendraResult>> {
+      const radiusKm = 10;
+      const list = await kendras.nearby(point, radiusKm, 8);
+      if (!list.length) return { id: "kendras", status: "empty", verification: "location-only", message: `No Jan Aushadhi Kendra is known within ${radiusKm} km. Import the directory with npm run import:kendras.` };
+      return { id: "kendras", status: "ok", verification: "location-only", data: { kind: "kendras", kendras: list, radiusKm } };
+    },
+  };
 }

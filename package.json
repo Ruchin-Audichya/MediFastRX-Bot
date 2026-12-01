@@ -18,7 +18,8 @@
     "evaluate": "node src/scripts/evaluate.ts",
     "demo": "node launcher/launch.mjs",
     "import:janaushadhi": "node src/scripts/import-janaushadhi.ts",
-    "import:pincodes": "node src/scripts/import-pincodes.ts"
+    "import:pincodes": "node src/scripts/import-pincodes.ts",
+    "import:kendras": "node --env-file-if-exists=.env src/scripts/import-kendras.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",

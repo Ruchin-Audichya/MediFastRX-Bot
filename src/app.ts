@@ -14,7 +14,9 @@ import { createExtractor, type Extractor } from "./extract/extract.ts";
 import type { Config } from "./config.ts";
 import { createCache, createHttp, type Fetcher } from "./net/http.ts";
 import { createPincodes, DEMO_PINCODES } from "./geo/pincode.ts";
-import { directoryProvider, networkProvider, onlineProvider } from "./find/providers.ts";
+import { directoryProvider, kendraProvider, networkProvider, onlineProvider } from "./find/providers.ts";
+import { createKendras } from "./generic/kendras.ts";
+import { createPriceGuide } from "./generic/prices.ts";
 import { createFinder } from "./find/find.ts";
 import { createKnowledgeBase } from "./kb/kb.ts";
 import { createRag } from "./rag/rag.ts";
@@ -40,12 +42,15 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
       return { pincode: pin, place: a.name, district: "Jaipur", state: "Rajasthan", lat: a.lat, lng: a.lng, source: "Demo: approximate area centre" };
     }));
   // Demo mode: a fictional, labelled network appears around any searched location (see seed.ts).
-  const demoNear = config.demo.enabled ? (p: Point) => { ensureDemoNear(mf, p); } : undefined;
+  const kendras = createKendras(db, { http, cache, osm: config.externalLookups });
+  const prices = createPriceGuide(db, { now: opts.now });
+  const demoNear = config.demo.enabled ? (p: Point) => { ensureDemoNear(mf, p); kendras.ensureDemo(p); } : undefined;
   const finder = createFinder(catalog, pincodes, [
     networkProvider(mf),
     directoryProvider(http, cache, { enabled: config.externalLookups }),
+    kendraProvider(kendras),
     onlineProvider(config.affiliates),
-  ], { beforeSearch: demoNear });
+  ], { beforeSearch: demoNear, prices: (p) => prices.guide(p) });
   const rag = createRag(db, catalog, createKnowledgeBase(catalog), { http, llm: config.llm });
   const extract = opts.extract ?? createExtractor({ anthropicKey: config.anthropicKey });
   const secret = config.sessionSecret || randomBytes(32).toString("hex");
@@ -107,7 +112,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
   }
 
   return {
-    config, db, mf, catalog, studio, live, links, secret, notifier, resetStudio, pincodes, finder, cache, demoNear, rag,
+    config, db, mf, catalog, studio, live, links, secret, notifier, resetStudio, pincodes, finder, cache, demoNear, rag, kendras, prices,
     stop() { clearInterval(tick); sim?.stop(); db.close(); },
   };
 }

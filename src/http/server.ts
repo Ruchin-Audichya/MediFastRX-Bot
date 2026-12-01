@@ -113,6 +113,17 @@ export function createServer(app: App) {
     q: String(req.query.q ?? ""), productId: String(req.query.id ?? "") || undefined, pin: String(req.query.pin ?? "") || undefined,
     ...(req.query.lat && req.query.lng ? { lat: Number(req.query.lat), lng: Number(req.query.lng) } : {}),
   })));
+  api.get("/kendras", findLimit, wrap(async (req) => {
+    const here = req.query.lat && req.query.lng ? pointPlace(Number(req.query.lat), Number(req.query.lng)) : null;
+    const loc = here ? { ok: true as const, place: here } : await app.pincodes.lookup(String(req.query.pin ?? ""));
+    if (!loc.ok) return fail(400, "bad-location", "Enter a valid 6-digit pincode, or share your location.");
+    app.demoNear?.(loc.place);
+    return { place: loc.place, kendras: await app.kendras.nearby(loc.place, 10, 10) };
+  }));
+  api.get("/medicine/:id", wrap((req) => {
+    const p = mf.catalog.get(String(req.params.id)) ?? fail(404, "not-found", "That medicine isn't in our catalog.");
+    return { product: { id: p.id, label: label(p), brand: p.brand, composition: p.composition, form: p.form, schedule: p.schedule }, prices: app.prices.guide(p), sameAs: kb.sameAs(p).map((o) => ({ id: o.id, label: label(o) })) };
+  }));
   api.get("/pincode/:pin", findLimit, wrap(async (req) => {
     const r = await app.pincodes.lookup(String(req.params.pin));
     return r.ok ? r.place : fail(r.reason === "invalid" ? 400 : 404, r.reason, r.reason === "unavailable" ? "Couldn't look up that pincode right now." : "We couldn't find that pincode.");
