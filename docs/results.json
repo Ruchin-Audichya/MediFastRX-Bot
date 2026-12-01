@@ -1,0 +1,36 @@
+{
+  "measuredAt": "2026-12-01T07:27:31.033Z",
+  "node": "v26.13.0",
+  "platform": "win32-x64",
+  "coverage": {
+    "products": 105,
+    "genericMatch": 75,
+    "ceiling": 53,
+    "both": 52,
+    "restricted": 1
+  },
+  "simulator": {
+    "note": "Fictional demo network; assumed reply/stock profiles. Shows the mechanism, not field performance.",
+    "requests": 36,
+    "cities": 6,
+    "recipientsPerRequest": 8,
+    "firstAnswerAtSpeed1": {
+      "n": 36,
+      "medianS": 6.9,
+      "p90S": 9.9
+    },
+    "everyAnswerAtSpeed1": {
+      "n": 254,
+      "medianS": 13.6,
+      "p90S": 24.8
+    },
+    "firstAnswerAtDemoSpeed05": {
+      "n": 36,
+      "medianS": 3.4,
+      "p90S": 4.9
+    },
+    "replyRate": 0.92,
+    "shareSayingHave": 0.68,
+    "requestsWithNoAnswer": 0
+  }
+}

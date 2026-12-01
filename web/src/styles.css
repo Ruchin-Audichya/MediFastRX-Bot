@@ -338,6 +338,7 @@ code { font-family: var(--mono); font-size: .9em; background: var(--surface-2); 
 .meter { height: 8px; border-radius: var(--r-full); background: var(--surface-2); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--brand); border-radius: inherit; transition: width .5s var(--ease); }
 .sheet-body { display: grid; gap: var(--s3); }
+[hidden] { display: none !important; }
 .answers { list-style: none; margin: 0; padding: 0; }
 .answers li.in { animation: rise .35s var(--ease); }
 .via { font-size: 12px; font-weight: 600; color: var(--muted) !important; }
@@ -437,6 +438,7 @@ footer.site a { color: var(--text-2); }
 
 /* Responsive */
 .hide-lg { display: none; }
+.show-sm { display: none; }
 @media (max-width: 1020px) {
   .grid-2 { grid-template-columns: 1fr; }
   .med-top { grid-template-columns: 1fr; }
@@ -456,6 +458,7 @@ footer.site a { color: var(--text-2); }
 @media (max-width: 860px) {
   .demo-switch { display: flex; }
   .demo-split { grid-template-columns: 1fr; }
+  .pane-label { display: none; }
   .demo-split.show-customer .demo-pane:nth-child(2), .demo-split.show-pharmacy .demo-pane:nth-child(1) { display: none; }
   .features { grid-template-columns: 1fr; }
 }
@@ -465,6 +468,7 @@ footer.site a { color: var(--text-2); }
   .search .btn-lg { min-height: 48px; padding: 0 var(--s4); }
   .search .pin { grid-column: 1 / -1; }
   .hide-sm { display: none; }
+  .show-sm { display: inline; }
   .pad, .medicine, .where { padding: var(--s4); }
   .kpis { grid-template-columns: repeat(2, 1fr); }
   .seg button { flex-direction: column; gap: 2px; font-size: 12px; min-height: 54px; }

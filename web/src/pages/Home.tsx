@@ -390,7 +390,7 @@ function Where({ r, near, board, askId, asking, askError, radius, setRadius, onA
       <p className="where-place"><Icon name="pin" size={16} />Near <b>{place}</b>{r.place.pincode && ` · ${r.place.pincode}`}</p>
       <Tabs label={t("whereToGet")} value={tab} onChange={setTab} tabs={[
         { id: "pharmacies", label: t("pharmacies"), icon: "store", count: near ? near.pharmacies.filter((s) => s.open).length : undefined },
-        { id: "kendras", label: t("kendras"), icon: "gov", count: kendras.length || undefined },
+        { id: "kendras", label: <><span className="hide-sm">{t("kendras")}</span><span className="show-sm">{t("kendrasShort")}</span></>, icon: "gov", count: kendras.length || undefined },
         { id: "online", label: t("online"), icon: "globe" },
       ]} />
 
