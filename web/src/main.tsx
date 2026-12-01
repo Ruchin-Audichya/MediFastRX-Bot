@@ -5,7 +5,7 @@ import "./styles.css";
 import { api, loadTelegramSdk } from "./api.ts";
 
 const Studio = lazy(() => import("./pages/Studio.tsx"));
-import Find from "./pages/Find.tsx";
+import Home from "./pages/Home.tsx";
 const Board = lazy(() => import("./pages/Board.tsx"));
 const Desk = lazy(() => import("./pages/Desk.tsx"));
 const Me = lazy(() => import("./pages/Me.tsx"));
@@ -43,7 +43,7 @@ createRoot(document.getElementById("root")!).render(
     <BrowserRouter>
       <Suspense fallback={<div className="mini" />}>
         <Routes>
-          <Route path="/" element={<Find />} />
+          <Route path="/" element={<Home />} />
           <Route path="/studio" element={<Studio />} />
           <Route path="/find" element={<KeepQuery to="/" />} />
           <Route path="/medicines" element={<KeepQuery to="/" />} />
