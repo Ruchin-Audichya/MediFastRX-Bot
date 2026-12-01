@@ -28,6 +28,8 @@ type LastPlace = { pin?: string; lat?: number; lng?: number; label: string; at: 
 
 /** A short two-tone chime (WebAudio, no file) and a vibration, when a new request arrives. */
 function chime() {
+  // Browsers allow sound and vibration only after the person has interacted with the page.
+  if (!(navigator as any).userActivation?.hasBeenActive) return;
   try {
     const Ctx = window.AudioContext ?? (window as any).webkitAudioContext;
     const ctx = new Ctx();
@@ -59,17 +61,20 @@ export default function Pharmacy() {
   const [sound, setSound] = useState(true);
   const [flash, setFlash] = useState(false);
 
-  useEffect(() => { document.title = "Pharmacist console · MediFast"; ensureWebSession("pharmacy").then(() => setReady(true)).catch((e) => setClaimErr(e.message)); }, []);
-  const live = useLive<Desk>(ready ? "/desk" : null, { as: "pharmacy" });
+  // Ask who we are first, so a brand-new console never hits /desk without a pharmacy (403).
+  const [hasShop, setHasShop] = useState<boolean | null>(null);
+  const whoAmI = () => api<{ pharmacy: unknown }>("/me", undefined, { as: "pharmacy" }).then((m) => setHasShop(!!m.pharmacy)).catch(() => setHasShop(false));
+  useEffect(() => { document.title = "Pharmacist console · MediFast"; ensureWebSession("pharmacy").then(() => { setReady(true); return whoAmI(); }).catch((e) => setClaimErr(e.message)); }, []);
+  const live = useLive<Desk>(ready && hasShop ? "/desk" : null, { as: "pharmacy" });
   const d = live.data;
-  const notPharmacist = live.error?.status === 403 || live.error?.status === 401;
+  const notPharmacist = hasShop === false || live.error?.status === 403 || live.error?.status === 401;
 
   async function claim(where: { pin?: string; lat?: number; lng?: number }) {
     setClaiming(true); setClaimErr(null);
     try {
       await ensureWebSession("pharmacy");
       const r = await api<{ pharmacy: { name: string; area: string } }>("/web/pharmacy", { ...where, name: name || undefined }, { as: "pharmacy" });
-      setClaimed(r.pharmacy); await live.reload();
+      setClaimed(r.pharmacy); setHasShop(true); await live.reload();
     } catch (e: any) { setClaimErr(e instanceof ApiError && e.code === "demo-only" ? e.message : e.message); } finally { setClaiming(false); }
   }
   const nearMe = () => navigator.geolocation?.getCurrentPosition((p) => claim({ lat: +p.coords.latitude.toFixed(4), lng: +p.coords.longitude.toFixed(4) }), () => setClaimErr("Location wasn't shared. Use a pincode."), { timeout: 10_000 });
@@ -105,7 +110,7 @@ export default function Pharmacy() {
       <TopBar compact={!!embed} right={<span className="role-chip"><Icon name="store" size={16} />Pharmacist</span>} />
       <main className="wrap main narrow" id="main">
         {!embed && <DemoBanner />}
-        {!ready || (!d && !live.error) ? <div className="card pad"><Skeleton lines={4} /></div>
+        {!ready || hasShop === null || (hasShop && !d && !live.error) ? <div className="card pad"><Skeleton lines={4} /></div>
           : notPharmacist || !d ? (
             <section className="card pad setup" aria-labelledby="setup-h">
               <h1 id="setup-h"><Icon name="store" />Be a pharmacy near me</h1>

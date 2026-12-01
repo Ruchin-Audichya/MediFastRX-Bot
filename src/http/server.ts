@@ -36,8 +36,8 @@ export function createServer(app: App) {
         directives: {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'", "https://telegram.org"],
-          styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-          fontSrc: ["'self'", "https://fonts.gstatic.com"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          fontSrc: ["'self'"],
           imgSrc: ["'self'", "data:", "blob:", "https://*.basemaps.cartocdn.com", "https://tile.openstreetmap.org", "https://*.tile.openstreetmap.org", ...(tileHost ? [tileHost] : [])],
           connectSrc: ["'self'"],
           frameAncestors: ["'self'", "https://web.telegram.org", "https://*.telegram.org"],

@@ -6,7 +6,7 @@
 // (first run) → start MediFast on a free port with a fresh demo database → open Demo Studio.
 // Close this window (or press Ctrl+C) to stop.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +41,10 @@ const npm = (cmdArgs, label) => {
 };
 if (!existsSync(join(ROOT, "node_modules", "grammy")) || args.has("--reinstall")) npm(["ci", "--no-audit", "--no-fund"], "Installing dependencies");
 say("  ✔ Dependencies ready");
-if (!existsSync(join(ROOT, "web", "dist", "index.html")) || args.has("--rebuild")) npm(["run", "build"], "Building the web app");
+// Rebuild when the web sources are newer than the last build (e.g. after a git pull).
+const newest = (dir) => { let t = 0; for (const e of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, e.name); t = Math.max(t, e.isDirectory() ? newest(p) : statSync(p).mtimeMs); } return t; };
+const built = join(ROOT, "web", "dist", "index.html");
+if (!existsSync(built) || args.has("--rebuild") || newest(join(ROOT, "web", "src")) > statSync(built).mtimeMs) npm(["run", "build"], "Building the web app");
 say("  ✔ Web app ready");
 
 // 3. Optional .env (a Telegram bot token makes the real bot run alongside the demo).
@@ -94,12 +97,13 @@ for (let i = 0; i < 60; i++) {
   await new Promise((r) => setTimeout(r, 500));
   if (i === 59) fail("MediFast did not start within 30 seconds.");
 }
-const studio = `${url}/`; // the finder home page; Demo Studio stays at /studio
+const studio = `${url}/demo`; // split screen: customer | pharmacist console
 say(`\n  ✔ MediFast is running\n`);
-say(`    MediFast      ${studio}`);
-say(`    Demo Studio   ${url}/studio  (offline backup demo)`);
-say(`    Website       ${url}`);
-say(`    Pharmacy desk ${url}/app/desk?as=pharmacist\n`);
+say(`    Split demo    ${studio}      (customer | pharmacist console)`);
+say(`    Website       ${url}/`);
+say(`    Console       ${url}/pharmacy`);
+say(`    Demo Studio   ${url}/studio  (Telegram chats in the browser, offline backup)`);
+say("    Controls      Shift+D on any page, or add ?demo=1\n");
 say("  Keep this window open during the demo. Close it (or press Ctrl+C) to stop.\n");
 if (!args.has("--no-browser") && !env.MEDIFAST_NO_BROWSER) {
   const open = WIN ? ["cmd", ["/c", "start", "", studio]] : process.platform === "darwin" ? ["open", [studio]] : ["xdg-open", [studio]];

@@ -133,7 +133,7 @@ export function PackFlip({ id, label }: { id: string; label: string }) {
   return (
     <figure className={`pack${back ? " flipped" : ""}`}>
       <div className="pack-card">
-        <img className="pack-face front" src={`/api/pack/${id}/front.svg`} alt={`${label}: pack illustration, front`} width={640} height={400} loading="lazy" />
+        <img className="pack-face front" src={`/api/pack/${id}/front.svg`} alt={`${label}: pack illustration, front`} width={640} height={400} fetchPriority="high" />
         <img className="pack-face back" src={`/api/pack/${id}/back.svg`} alt={`${label}: pack illustration, back with composition`} width={640} height={400} loading="lazy" />
       </div>
       <figcaption>

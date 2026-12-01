@@ -49,7 +49,7 @@ export default function Demo() {
         </div>
         <span className="spacer" />
         <a className="btn btn-dim btn-sm hide-xs" href="/studio"><Icon name="send" size={16} />Telegram Studio</a>
-        <button className="btn btn-dim btn-sm" onClick={() => setControls(!controls)} aria-expanded={controls}><Icon name="sliders" size={16} /><span className="hide-xs">Demo controls</span></button>
+        <button className="btn btn-dim btn-sm" onClick={() => setControls(!controls)} aria-expanded={controls} aria-label="Demo controls"><Icon name="sliders" size={16} /><span className="hide-xs">Demo controls</span></button>
       </header>
       <div className={`demo-split show-${side}`}>
         <section className="demo-pane" aria-label="Customer side">
