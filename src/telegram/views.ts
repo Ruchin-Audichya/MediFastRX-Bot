@@ -126,7 +126,7 @@ export function productCard(p: Product, qty = 1, guide?: PriceGuide | null): Vie
   parts.push("\nCheck this matches the strip or prescription, then add it to ask pharmacies.");
   const kb = new InlineKeyboard().text(`✚ Add to list${qty > 1 ? ` (×${qty})` : ""}`, `add:${p.id}:${qty}`).text("💰 Price & generic", `pg:${p.id}`).row();
   if (p.schedule !== "restricted") kb.text("🏪 Kendras near me", "kn");
-  kb.text("ℹ️ About", `info:${p.id}`).text("Not this", "nope");
+  kb.text("ℹ️ About", `info:${p.id}`).row().text("Not this", "nope");
   return { text: parts.join("\n"), keyboard: kb };
 }
 

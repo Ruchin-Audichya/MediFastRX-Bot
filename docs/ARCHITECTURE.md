@@ -162,6 +162,20 @@ question → safety gate → FTS5/BM25 retrieval → optional free LLM → citat
 
 Exposed as `GET /api/public/ask?q=` (rate-limited), on the Medicines page, and in the bot for any message that looks like a question.
 
+## Price guide and Jan Aushadhi Kendras (`src/generic/`)
+
+- **`prices.ts`** matches a catalog product to:
+  - the **Jan Aushadhi generic**, which must have every salt, the same strengths (converted to mg), the same form, the same modified-release status and the same number of ingredients;
+  - the **NPPA ceiling row** with the same salt+strength key and a tablet or capsule form.
+
+  Spelling variants in the official lists are handled with a short synonym table (amoxycillin, frusemide, thyroxine…). Pack size comes from "10's" or "100's in Bottle", giving a per-unit price. Pharmacist quotes are the `recipients.price` of single-product asks, divided by quantity, over the last 30 days. Savings are computed only between these numbers. Coverage: 75 of 105 catalog products have a generic, 53 have a ceiling.
+- **`kendras.ts`**: Kendras come from three places:
+  - the `kendras` table, filled by `npm run import:kendras`;
+  - OpenStreetMap features with a Jan Aushadhi or PMBJK name, as a cached fallback;
+  - in demo mode, two labelled fictional Kendras near any searched point.
+- **`pmbjp.ts`**: the client for PMBJP's public website API (guest token, then `POST /api/v1/website/getAllKendraByStateDistrict`). The directory has addresses but no coordinates, so imported Kendras are placed at their PIN code centre and marked "approx.".
+- The finder adds a `kendras` provider and returns `prices` with every product-level stage. The bot shows the price on every medicine card (`/generic` and `pg:` open the full guide) and lists Kendras via `/kendra` or the `kn` button.
+
 ## Why these choices
 
 - **Telegram first:** no install for either side, push notifications for free, and an editable message is a natural live board. In India the equivalent at scale would be WhatsApp Business; the domain is channel-agnostic, so that's a new adapter, not a rewrite.
