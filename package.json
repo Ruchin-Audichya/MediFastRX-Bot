@@ -1,6 +1,6 @@
 {
   "name": "medifast",
-  "version": "3.0.0",
+  "version": "5.0.0",
   "private": true,
   "description": "Ask every chemist nearby, at once. A Telegram-first medicine availability network.",
   "type": "module",

@@ -28,6 +28,12 @@ for (const size of ["laptop", "phone"]) {
     await p.waitForSelector("#med-h", { timeout: 15000 }).catch(() => errors.push(`[${size}] ${q}: medicine card missing`));
     await p.waitForSelector(".sheet", { timeout: 8000 }).catch(() => errors.push(`[${size}] ${q}: no live sheet`));
   }
+  // Bug 3: exactly one live (SSE) connection per request.
+  let sse = 0; const count = (r) => { if (r.url().includes("/api/events")) sse++; };
+  p.on("request", count);
+  await p.goto(`${base}/?q=Pan%2040&pin=302021`); await p.waitForSelector(".sheet", { timeout: 10000 }); await p.waitForTimeout(1500);
+  p.off("request", count);
+  if (sse !== 1) errors.push(`[${size}] expected 1 SSE connection per request, saw ${sse}`);
   const err = await p.locator(".state-danger, .state-warn").allTextContents();
   if (err.length) errors.push(`[${size}] error states visible: ${err.join(" | ")}`);
   await p.waitForSelector(".sheet.open .pill.s-have, .sheet.open .pill.s-tomorrow", { timeout: 25000 }).catch(() => errors.push(`[${size}] no answers arrived`));

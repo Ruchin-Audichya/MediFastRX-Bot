@@ -38,6 +38,23 @@ flowchart LR
 
 Because the notifier is the only renderer, an answer submitted from the web desk, from Telegram, or by the simulator updates the customer's board message and map the same way.
 
+## v5 additions
+
+![Architecture](architecture.svg)
+
+![One request, end to end](sequence.svg)
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| Pharmacist console | `web/src/pages/Pharmacy.tsx`, `POST /api/web/pharmacy` | Demo only. A web session claims (or moves) one fictional "(demo)" pharmacy ~150 m from a point, then uses the same `/api/desk/*` routes as the Mini App desk. `asks.invite` adds it to open requests it is now in range of. |
+| Split-screen demo | `web/src/pages/Demo.tsx` | Two frames: `/?embed=demo` and `/pharmacy?embed=demo`. Each role has its own browser token (`medifast.webToken`, `medifast.pharmacyToken`), so the two sides are different users. The customer page writes its search location to `localStorage`; the console follows it. |
+| Answer channel | `recipients.channel` (migration v5) | `simulated`, `web` or `telegram`, recorded at submit and shown on the board without naming anyone. |
+| Unattended demo desks | `simulator.onUnattended`, `app.present` | Presence = open SSE connections per user (and the Studio stream for the Studio pharmacist). After 20 s (≈7 s if nobody is connected) the simulator answers for a demo desk. Never for a real pharmacy. |
+| Map before asking | `GET /api/pharmacies/near` | Every approved pharmacy within 5 km with open-now status; demo mode makes sure a network exists (`ensureDemoNear`). |
+| Pack illustrations | `src/packs/pack.ts`, `GET /api/pack/:id/{front,back}.{svg,png}` | Generated from catalog data; hue per therapeutic category; "Illustration, not the actual pack". PNG via `@resvg/resvg-js` for Telegram. Team photos in `data/packs/<id>-front.jpg` override. |
+| Demo controls | `/api/demo/*` (demo only, locked by `STUDIO_PASSWORD`) | Reset all activity, move the clock to 2 AM IST (`app.clock.offset`), pause simulated shops, change simulator speed. |
+| Web design system | `web/src/styles.css`, `components/ui.tsx`, `components/Icon.tsx`, `i18n.ts`, `theme.ts` | CSS-variable tokens (light, dark, Telegram theme params), inline SVG icons, English/Hindi, WAI-ARIA tabs, error boundary. |
+
 ## The core loop
 
 ```mermaid

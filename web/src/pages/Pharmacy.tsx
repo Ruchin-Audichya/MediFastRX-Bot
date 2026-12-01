@@ -187,7 +187,7 @@ function Console({ d, reload, connected, follow, setFollow, sound, setSound, cla
               <p className="muted small">{o.ask.place} · customer {km(o.distanceM)} away</p>
               {o.ask.items.map((it, i) => (
                 <div key={i} className="req-item">
-                  <div><b>{it.label} × {it.qty} {it.unit}{it.qty > 1 ? "s" : ""}</b>{it.schedule === "rx" && <Badge tone="warn" icon="rx">℞ check at counter</Badge>}<small className="muted">{it.composition}</small></div>
+                  <div><b>{it.label} × {it.qty} {it.unit}{it.qty > 1 ? "s" : ""}</b>{it.schedule === "rx" && <Badge tone="warn" icon="rx">check at counter</Badge>}<small className="muted">{it.composition}</small></div>
                   <div className="seg" role="group" aria-label={`Answer for ${it.label}`}>
                     {OPTIONS.map((opt) => (
                       <button key={opt.a} className={`s-${opt.a}`} aria-pressed={marks[i] === opt.a} disabled={!editing || !!busy}

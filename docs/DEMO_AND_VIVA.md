@@ -1,5 +1,7 @@
 # Demo script and viva preparation
 
+> **v5:** the full 5-minute script (split-screen demo, pharmacist console, demo controls), backups and 20 viva questions are in [PRESENTATION.md](PRESENTATION.md). This page keeps the Telegram-only script.
+
 ## The 2-minute demo
 
 **Before the viva:** `npm start` on your laptop with the bot token in `.env`. Wait for `Bot ✅ https://t.me/… is live`. Open the bot on your phone, and `http://localhost:3000` on the projector. No internet or token? Use `/studio` on the projector instead: it's the same bot, running in the browser.
@@ -43,6 +45,6 @@
 
 **How would it scale?** Move SQLite to Postgres and the in-process event bus to a queue (Redis/NATS), then run several instances behind the webhook. The domain API stays the same. Geo queries would move to PostGIS.
 
-**How did you test it?** 52 automated tests, including complete Telegram conversations driven through the studio transport (the same bot code that runs in production), HTTP authorization boundaries, and Mini App signature verification. CI also boots the production server and smoke-tests it.
+**How did you test it?** 68 automated tests, including complete Telegram conversations driven through the studio transport (the same bot code that runs in production), HTTP authorization boundaries, and Mini App signature verification. CI also boots the production server and smoke-tests it.
 
 **What would a real pilot need?** One or two willing pharmacies in one area, licence verification, a reviewed catalog for what they stock, and a privacy notice. Then measure: answer rate, time to first answer, and pickups per request.
