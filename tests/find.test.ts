@@ -182,6 +182,6 @@ test("real-user inputs: spaced pincodes work, and a pincode typed before tapping
   assert.match(msgs.at(-1)!.text, /tap <b>✚ Add<\/b> on the medicines card above/);
   await s.input.text(C, "what is pan d");
   const where = s.fake.snapshot(C.id).messages.at(-1)!.inline!.flat().find((b) => /Where to get/.test(b.text));
-  assert.match(where!.url!, /\/find\?id=pan-d$/, "medicine info links to the full where-to-get-it page");
+  assert.match(where!.url!, /\/\?id=pan-d$/, "medicine info links to the full where-to-get-it page");
   app.stop();
 });

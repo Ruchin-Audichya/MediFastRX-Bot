@@ -56,7 +56,7 @@ export default function Board() {
       {authHeader()?.startsWith("web ") && (
         <p className="web-note">
           {open ? "Keep this page open: answers appear here as pharmacists reply. Bookmark it to come back; it works only in this browser." : "Bookmark this page to keep your pickup details. It works only in this browser."}
-          {" "}<a href="/find">New search</a>
+          {" "}<a href="/">New search</a>
         </p>
       )}
       {open && <div className="progress" aria-hidden="true"><i style={{ width: `${(counts.answered / Math.max(1, counts.asked)) * 100}%` }} /></div>}

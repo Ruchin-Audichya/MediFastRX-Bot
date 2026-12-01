@@ -192,7 +192,7 @@ export default function Find() {
         {res?.stage === "not-found" && (
           <div className="find-empty">
             <h2>We don’t know “{res.query}” yet</h2>
-            <p>Check the spelling, or search by the salt name in <a href={`/medicines?q=${encodeURIComponent(res.query)}`}>Medicines</a>. Our catalog is small and growing; we never guess a medicine we don’t know.</p>
+            <p>Check the spelling, or try the salt name (for example <b>paracetamol</b>). We never guess a medicine we don’t know.</p>
           </div>
         )}
 
@@ -237,7 +237,7 @@ function ProductHead({ p }: { p: Product }) {
         <h2>{p.label}</h2>
         <p>{p.composition} · {p.form}</p>
       </div>
-      <div className="find-tags"><Rx schedule={p.schedule} /><a className="chip" href={`/medicines?q=${encodeURIComponent(p.brand)}`}>About this medicine</a></div>
+      <div className="find-tags"><Rx schedule={p.schedule} /></div>
     </div>
   );
 }

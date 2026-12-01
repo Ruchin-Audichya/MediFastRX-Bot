@@ -3,11 +3,9 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import "./styles.css";
 import { api, loadTelegramSdk } from "./api.ts";
-import Landing from "./pages/Landing.tsx";
 
 const Studio = lazy(() => import("./pages/Studio.tsx"));
-const Find = lazy(() => import("./pages/Find.tsx"));
-const Medicines = lazy(() => import("./pages/Medicines.tsx"));
+import Find from "./pages/Find.tsx";
 const Board = lazy(() => import("./pages/Board.tsx"));
 const Desk = lazy(() => import("./pages/Desk.tsx"));
 const Me = lazy(() => import("./pages/Me.tsx"));
@@ -29,6 +27,11 @@ function MiniApp() {
   );
 }
 
+/** Old links (/find, /medicines) still work: same query, new home. */
+function KeepQuery({ to }: { to: string }) {
+  return <Navigate to={`${to}${location.search}`} replace />;
+}
+
 function AppHome() {
   const [to, setTo] = useState<string | null>(null);
   useEffect(() => { api("/me").then((m) => setTo(m.pharmacy ? "/app/desk" : "/app/me")).catch(() => setTo("/")); }, []);
@@ -40,10 +43,10 @@ createRoot(document.getElementById("root")!).render(
     <BrowserRouter>
       <Suspense fallback={<div className="mini" />}>
         <Routes>
-          <Route path="/" element={<Landing />} />
+          <Route path="/" element={<Find />} />
           <Route path="/studio" element={<Studio />} />
-          <Route path="/find" element={<Find />} />
-          <Route path="/medicines" element={<Medicines />} />
+          <Route path="/find" element={<KeepQuery to="/" />} />
+          <Route path="/medicines" element={<KeepQuery to="/" />} />
           <Route path="/app/*" element={<MiniApp />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

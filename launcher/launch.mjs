@@ -94,9 +94,10 @@ for (let i = 0; i < 60; i++) {
   await new Promise((r) => setTimeout(r, 500));
   if (i === 59) fail("MediFast did not start within 30 seconds.");
 }
-const studio = `${url}/studio`;
+const studio = `${url}/`; // the finder home page; Demo Studio stays at /studio
 say(`\n  ✔ MediFast is running\n`);
-say(`    Demo Studio   ${studio}`);
+say(`    MediFast      ${studio}`);
+say(`    Demo Studio   ${url}/studio  (offline backup demo)`);
 say(`    Website       ${url}`);
 say(`    Pharmacy desk ${url}/app/desk?as=pharmacist\n`);
 say("  Keep this window open during the demo. Close it (or press Ctrl+C) to stop.\n");
