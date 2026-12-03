@@ -26,6 +26,7 @@ Each row: what was broken, why, and the test that now covers it. Tests are in `t
 | A search waited up to 9 s when OpenStreetMap's Overpass API was slow. | Each provider had an 8 s fetch and a 9 s race. | 3.5 s fetch, 4.5 s race; the directory is optional and marked "stock unknown". | Browser QA timing |
 | The simulator's "same shelf all day" changed at 5:30 am IST. | It used the UTC date. | Uses the IST date. | Code (`istDay`) |
 | Console chime and vibration errored before the first tap. | Browsers block audio/vibration without a user gesture. | Only after `navigator.userActivation.hasBeenActive`. | Lighthouse "errors in console" |
+| After relaunching the demo, the pharmacist pane showed "This page belongs to a different session" and never got requests. | The launcher starts a fresh database, but the browser kept its old console token. The client dropped the stale token on 401 and never made a new one, so the pane stayed stuck. | On a 401 with a web token, the client starts one new session (shared by parallel requests) and retries once. | Browser QA: "stale browser tokens… both panes must recover" |
 | Low contrast on "Checking…" rows. | Rows were faded with `opacity: .72`. | No opacity; muted colours meet AA. | Lighthouse accessibility 100 |
 
 ## Checked and fine

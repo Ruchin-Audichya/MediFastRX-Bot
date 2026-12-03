@@ -68,6 +68,14 @@ for (const size of ["laptop", "phone"]) {
     await shot(p, "demo-split-collected-laptop");
   } else errors.push("[demo] can't reserve at the console pharmacy");
   await p.close(); }
+// Stale browser tokens (the launcher resets the demo database each run): both panes must recover on their own.
+{ const p = await page("laptop");
+  await p.addInitScript(() => { if (!sessionStorage.getItem("qa.stale")) { sessionStorage.setItem("qa.stale", "1"); localStorage.setItem("medifast.webToken", "0".repeat(48)); localStorage.setItem("medifast.pharmacyToken", "1".repeat(48)); } });
+  await p.goto(`${base}/demo`); await p.waitForTimeout(9000);
+  const f = p.frameLocator('iframe[title="Pharmacist console"]');
+  if (!(await f.locator("text=Your pharmacy").count())) errors.push("[stale tokens] the console didn't recover a session after a database reset");
+  if (await f.locator("text=different session").count()) errors.push("[stale tokens] the console shows 'different session'");
+  await p.close(); }
 { const p = await page("phone"); await p.goto(`${base}/demo`); await p.waitForTimeout(6000); await shot(p, "demo-split-phone"); await p.locator('[role="tab"]', { hasText: "Pharmacist" }).click(); await p.waitForTimeout(800); await shot(p, "console-phone"); await p.close(); }
 // Offline map: block tiles
 { const p = await page("laptop"); await p.route(/cartocdn|tile\.openstreetmap/, (r) => r.abort()); await p.goto(`${base}/?q=Pan%2040&pin=302021`); await p.waitForTimeout(8000);

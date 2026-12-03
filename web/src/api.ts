@@ -45,11 +45,15 @@ function webToken(role: Role = "customer"): string | null {
   try { return localStorage.getItem(WEB_KEY[role]); } catch { return null; }
 }
 /** Anonymous website session (no Telegram needed). The token never leaves this browser except to our API. */
+const creating: Partial<Record<Role, Promise<void>>> = {};
 export async function ensureWebSession(role: Role = "customer"): Promise<void> {
   if (role === "customer" && (tg() || persona())) return;
   if (webToken(role)) return;
-  const { token } = await api<{ token: string }>("/web/session", {});
-  try { localStorage.setItem(WEB_KEY[role], token); } catch {}
+  // One new session per role, even when several requests notice a missing token at once.
+  creating[role] ??= api<{ token: string }>("/web/session", {})
+    .then(({ token }) => { try { localStorage.setItem(WEB_KEY[role], token); } catch {} })
+    .finally(() => { delete creating[role]; });
+  return creating[role];
 }
 
 export function resetWebSession(role: Role = "customer") {
@@ -76,8 +80,8 @@ export class ApiError extends Error {
   }
 }
 
-export type ApiInit = RequestInit & { as?: Role };
-export async function api<T = any>(path: string, body?: unknown, { as: role, ...init }: ApiInit = {}): Promise<T> {
+export type ApiInit = RequestInit & { as?: Role; retried?: boolean };
+export async function api<T = any>(path: string, body?: unknown, { as: role, retried, ...init }: ApiInit = {}): Promise<T> {
   const auth = authHeader(role);
   const res = await fetch(`/api${path}`, {
     method: body === undefined ? "GET" : "POST",
@@ -86,7 +90,14 @@ export async function api<T = any>(path: string, body?: unknown, { as: role, ...
     body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
   });
   const json = await res.json().catch(() => null);
-  if (res.status === 401 && role && json?.error?.code === "auth") resetWebSession(role); // stale token (e.g. a reset demo database)
+  if (res.status === 401 && role && json?.error?.code === "auth") {
+    // Stale browser token, e.g. the demo database was reset: start a new session and retry once.
+    if (authHeader(role) === auth) resetWebSession(role);
+    if (!retried && auth?.startsWith("web ")) {
+      await ensureWebSession(role);
+      return api<T>(path, body, { ...init, as: role, retried: true });
+    }
+  }
   if (!res.ok) throw new ApiError(res.status, json?.error?.code ?? "error", json?.error?.message ?? `Request failed (${res.status})`);
   return json as T;
 }
