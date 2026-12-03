@@ -56,7 +56,7 @@ export function directoryProvider(http: Http | null, cache: Cache | null, opts: 
       if (!els) {
         try {
           const q = `[out:json][timeout:10];(node["amenity"="pharmacy"](around:${radiusKm * 1000},${point.lat},${point.lng});way["amenity"="pharmacy"](around:${radiusKm * 1000},${point.lat},${point.lng}););out center tags 60;`;
-          const res = await http.getJson<{ elements: El[] }>(endpoint, { method: "POST", body: `data=${encodeURIComponent(q)}`, headers: { "content-type": "application/x-www-form-urlencoded" }, timeoutMs: 8000, minGapMs: 1000 });
+          const res = await http.getJson<{ elements: El[] }>(endpoint, { method: "POST", body: `data=${encodeURIComponent(q)}`, headers: { "content-type": "application/x-www-form-urlencoded" }, timeoutMs: 3500, minGapMs: 1000 });
           els = res.elements ?? [];
           cache?.set(key, els, 24 * 3_600_000);
         } catch {
@@ -115,7 +115,7 @@ export function onlineProvider(affiliates: Record<string, string> = {}) {
 }
 
 /** Run every provider in parallel; one failing or slow provider never breaks the others. */
-export async function runProviders<T extends { id: string; run: (c: FindContext) => Promise<ProviderOutcome<any>> }>(providers: T[], ctx: FindContext, timeoutMs = 9000) {
+export async function runProviders<T extends { id: string; run: (c: FindContext) => Promise<ProviderOutcome<any>> }>(providers: T[], ctx: FindContext, timeoutMs = 4500) {
   return Promise.all(providers.map(async (p) => {
     try {
       return await Promise.race([

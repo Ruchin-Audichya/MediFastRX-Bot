@@ -11,7 +11,7 @@ import type { UserFromGetMe } from "grammy/types";
 export type StudioButton = { text: string; callback_data?: string; url?: string; web_app?: { url: string } };
 export type StudioMessage = {
   id: number; chatId: number; from: "bot" | "user"; text: string; html: boolean;
-  inline: StudioButton[][] | null; location?: { lat: number; lng: number }; photo?: boolean;
+  inline: StudioButton[][] | null; location?: { lat: number; lng: number }; photo?: boolean; image?: string;
   date: number; edited?: number;
 };
 type Chat = { messages: StudioMessage[]; replyKeyboard: { text: string; request_location?: boolean }[][] | null; toast?: { text: string; alert: boolean; at: number } };
@@ -80,6 +80,12 @@ export function createFakeTelegram() {
       return true;
     },
     sendChatAction: () => true,
+    // Photos the bot sends (pack illustrations). Studio shows the caption and the image URL, if known.
+    sendPhoto: (p) => {
+      const name = String(p.photo?.filename ?? "");
+      const productId = name.replace(/\.png$/, "");
+      return { ...asTelegram(store(Number(p.chat_id), { from: "bot", text: p.caption ?? "", html: false, inline: markup(Number(p.chat_id), p.reply_markup), photo: true, image: /^[a-z0-9-]+$/.test(productId) ? `/api/pack/${productId}/front.svg` : undefined })), photo: [] };
+    },
     deleteMessage: (p) => {
       const c = chat(Number(p.chat_id));
       c.messages = c.messages.filter((m) => m.id !== p.message_id);

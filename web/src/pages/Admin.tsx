@@ -3,7 +3,7 @@ import { useLive, secs } from "../hooks.ts";
 
 export default function Admin() {
   const { data: d, error, reload } = useLive<any>("/admin");
-  if (error) return <div className="mini"><div className="err">{error}</div></div>;
+  if (error) return <div className="mini"><div className="err">{error.message}</div></div>;
   if (!d) return <div className="mini"><div className="mini-head"><p className="hint">Loading…</p></div></div>;
   const m = d.metrics;
   const review = async (id: number, decision: string) => { await api(`/admin/pharmacies/${id}`, { decision }); reload(); };

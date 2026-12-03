@@ -34,7 +34,10 @@ export type Recipient = {
   id: number; ask_id: string; pharmacy_id: number; distance_m: number; state: RecipientState;
   draft: (Answer | null)[]; answers: Answer[] | null; price: number | null; note: string | null;
   revision: number; notified_at: number; answered_at: number | null; message_ref: string | null;
+  channel: Channel | null;
 };
+/** How an answer reached us. Shown on the board without naming anyone. */
+export type Channel = "simulated" | "web" | "telegram";
 export type ReservationStatus = "held" | "ready" | "collected" | "cancelled" | "declined" | "expired";
 export type Reservation = {
   id: string; ask_id: string; recipient_id: number; pharmacy_id: number; customer_id: number;
@@ -75,8 +78,11 @@ export const LIMITS = {
 
 // ───────────────────────────── Service ─────────────────────────────
 
-export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => number } = {}) {
+export type Limits = { -readonly [K in keyof typeof LIMITS]: (typeof LIMITS)[K] };
+
+export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => number; limits?: Partial<Limits> } = {}) {
   const now = opts.now ?? Date.now;
+  const LIM: Limits = { ...LIMITS, ...opts.limits };
   const bus = new EventEmitter();
   bus.setMaxListeners(50);
   const emit = <K extends keyof Events>(k: K, v: Events[K]) => queueMicrotask(() => bus.emit(k, v));
@@ -109,7 +115,7 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
       q("UPDATE users SET lat = ?, lng = ?, place = ? WHERE id = ?").run(p.lat, p.lng, p.place.slice(0, 80), id);
     },
     setRadius(id: number, radius: number) {
-      if (!LIMITS.radiusKm.includes(radius as 1)) fail("bad-radius", "Choose 1, 2 or 5 km.");
+      if (!LIM.radiusKm.includes(radius as 1)) fail("bad-radius", "Choose 1, 2 or 5 km.");
       q("UPDATE users SET radius_km = ? WHERE id = ?").run(radius, id);
     },
     forget(id: number) {
@@ -148,7 +154,7 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
       const existing = items.find((i) => i.productId === productId);
       if (existing) existing.qty = Math.min(20, existing.qty + qty);
       else {
-        if (items.length >= LIMITS.maxItems) fail("too-many", `A request can hold up to ${LIMITS.maxItems} medicines.`);
+        if (items.length >= LIM.maxItems) fail("too-many", `A request can hold up to ${LIM.maxItems} medicines.`);
         items.push({ productId, qty: Math.min(20, Math.max(1, qty)) });
       }
       return drafts.set(userId, items);
@@ -214,6 +220,37 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
       q("UPDATE pharmacies SET accepting = ? WHERE id = ?").run(on ? 1 : 0, p.id);
       return pharmacies.get(p.id)!;
     },
+    /** Every approved pharmacy within the radius, open or not, for the map before anyone asks. */
+    around(p: Point, radiusKm: number, limit = 40) {
+      const t = now();
+      return (q("SELECT * FROM pharmacies WHERE status = 'approved'").all() as Pharmacy[])
+        .map((ph) => ({ pharmacy: ph, distance: distanceM(p, ph), open: openState(ph.hours, t) }))
+        .filter((x) => x.distance <= radiusKm * 1000)
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, limit);
+    },
+    /**
+     * Demo only: the web pharmacist console plays one fictional pharmacy. It is created at (or moved
+     * to) the given point so it is always in range of a nearby search. Never touches real listings.
+     */
+    claimDemo(ownerId: number, p: Point & { area?: string }, name?: string) {
+      if (!validPoint(p)) fail("bad-location", "That location doesn't look right.");
+      const existing = pharmacies.byOwner(ownerId);
+      if (existing && !existing.demo) fail("forbidden", "This account has a real pharmacy; the demo console can't move it.");
+      if (existing) {
+        q("UPDATE pharmacies SET lat = ?, lng = ?, area = ?, accepting = 1 WHERE id = ?").run(p.lat, p.lng, String(p.area ?? "Near you").slice(0, 60), existing.id);
+        return pharmacies.get(existing.id)!;
+      }
+      const n = (q("SELECT COUNT(*) n FROM pharmacies WHERE demo = 1 AND sim IS NULL").get() as { n: number }).n;
+      const shop = (String(name ?? "").trim() || `Your Pharmacy ${n + 1}`).replace(/\s*\(demo\)\s*$/i, "").slice(0, 60) + " (demo)";
+      return pharmacies.register(ownerId,
+        { name: shop, area: String(p.area ?? "Near you").slice(0, 60), address: "Fictional demo address", lat: p.lat, lng: p.lng, phone: `+910000${String(90000 + (n % 9999)).padStart(6, "0")}`, license: `DEMO-WEB-${n + 1}` },
+        { demo: true, approved: true, hours: "24x7" });
+    },
+    /** Demo controls: simulated shops stop (or resume) accepting requests, to show the empty state. */
+    setSimulatedAccepting(on: boolean) {
+      q("UPDATE pharmacies SET accepting = ? WHERE demo = 1 AND sim IS NOT NULL").run(on ? 1 : 0);
+    },
     /** Approved pharmacies within the radius that are accepting requests and open right now. */
     nearby(p: Point, radiusKm: number) {
       return (q("SELECT * FROM pharmacies WHERE status = 'approved' AND accepting = 1").all() as Pharmacy[])
@@ -259,19 +296,19 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
   function createAsk(customerId: number, input: { items: DraftItem[]; lat: number; lng: number; place: string; radiusKm: number }) {
     return transaction(db, () => {
       if (!input.items.length) fail("empty", "Add at least one medicine first.");
-      if (input.items.length > LIMITS.maxItems) fail("too-many", `Up to ${LIMITS.maxItems} medicines per request.`);
+      if (input.items.length > LIM.maxItems) fail("too-many", `Up to ${LIM.maxItems} medicines per request.`);
       if (!validPoint(input)) fail("no-location", "Share your location or pick an area first.");
       const items = input.items.map(snapshot);
       const open = (q("SELECT COUNT(*) n FROM asks WHERE customer_id = ? AND status = 'open'").get(customerId) as { n: number }).n;
-      if (open >= LIMITS.openAsksPerCustomer) fail("too-many-open", "You already have requests waiting for answers. Cancel one or wait a few minutes.");
+      if (open >= LIM.openAsksPerCustomer) fail("too-many-open", "You already have requests waiting for answers. Cancel one or wait a few minutes.");
       const today = (q("SELECT COUNT(*) n FROM asks WHERE customer_id = ? AND created_at > ?").get(customerId, now() - 86_400_000) as { n: number }).n;
-      if (today >= LIMITS.asksPerDay) fail("daily-limit", "That's a lot of requests today. Please try again tomorrow.");
-      const near = pharmacies.nearby(input, input.radiusKm).filter((n) => n.pharmacy.owner_id !== customerId).slice(0, LIMITS.maxRecipients);
+      if (today >= LIM.asksPerDay) fail("daily-limit", "That's a lot of requests today. Please try again tomorrow.");
+      const near = pharmacies.nearby(input, input.radiusKm).filter((n) => n.pharmacy.owner_id !== customerId).slice(0, LIM.maxRecipients);
       if (!near.length) fail("no-pharmacies", `No participating pharmacy is open within ${input.radiusKm} km right now. Try a wider radius.`);
       const id = newId();
       const t = now();
       q(`INSERT INTO asks(id, customer_id, items, lat, lng, place, radius_km, status, created_at, expires_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, customerId, JSON.stringify(items), input.lat, input.lng, input.place.slice(0, 80), input.radiusKm, "open", t, t + LIMITS.askTtlMs);
+         VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, customerId, JSON.stringify(items), input.lat, input.lng, input.place.slice(0, 80), input.radiusKm, "open", t, t + LIM.askTtlMs);
       const ins = q("INSERT INTO recipients(ask_id, pharmacy_id, distance_m, state, draft, notified_at) VALUES (?,?,?,?,?,?)");
       for (const n of near) ins.run(id, n.pharmacy.id, n.distance, "pending", JSON.stringify(items.map(() => null)), t);
       log(id, "ask.created", customerId, { recipients: near.length, items: items.length });
@@ -291,6 +328,41 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
       emit("ask.closed", { askId, reason: "cancelled" });
       return getAsk(askId)!;
     });
+  }
+
+  /**
+   * Add a pharmacy to open requests it is now in range of (a demo console that moved next to a
+   * customer after they asked). Same rules as createAsk: approved, accepting, open, in radius,
+   * not the customer's own shop, recipient cap respected. Returns the ask ids it joined.
+   */
+  function invite(pharmacyId: number) {
+    return transaction(db, () => {
+      const ph = pharmacies.get(pharmacyId);
+      if (!ph || ph.status !== "approved" || !ph.accepting || !openState(ph.hours, now()).open) return [];
+      const open = (q("SELECT * FROM asks WHERE status = 'open' AND expires_at > ?").all(now()) as any[]).map(parseAsk);
+      const joined: string[] = [];
+      const ins = q("INSERT OR IGNORE INTO recipients(ask_id, pharmacy_id, distance_m, state, draft, notified_at) VALUES (?,?,?,?,?,?)");
+      for (const ask of open) {
+        if (ask.customer_id === ph.owner_id) continue;
+        const d = distanceM(ask, ph);
+        if (d > ask.radius_km * 1000) continue;
+        const n = (q("SELECT COUNT(*) n FROM recipients WHERE ask_id = ?").get(ask.id) as { n: number }).n;
+        if (n >= LIM.maxRecipients) continue;
+        const r = ins.run(ask.id, ph.id, d, "pending", JSON.stringify(ask.items.map(() => null)), now());
+        if (!r.changes) continue;
+        log(ask.id, "ask.invited", null, { pharmacyId });
+        emit("ask.updated", { askId: ask.id });
+        joined.push(ask.id);
+      }
+      return joined;
+    });
+  }
+
+  /** A new web search replaces the previous one: one browser session, one live request. */
+  function cancelOpenOf(customerId: number) {
+    const ids = (q("SELECT id FROM asks WHERE customer_id = ? AND status = 'open'").all(customerId) as { id: string }[]).map((r) => r.id);
+    ids.forEach((id) => cancelAsk(id, customerId));
+    return ids;
   }
 
   function ownedRecipient(recipientId: number, actorId: number) {
@@ -316,7 +388,11 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
   }
 
   /** Submit (or revise) a pharmacy's answer. `all` answers every item; `fill` answers only unmarked ones. */
-  function answer(recipientId: number, actorId: number, opts: { all?: Answer; fill?: Answer; price?: number | null; note?: string | null } = {}) {
+  const channelOf = (actorId: number): Channel => {
+    const t = users.get(actorId)?.transport;
+    return t === "sim" ? "simulated" : t === "web" ? "web" : "telegram";
+  };
+  function answer(recipientId: number, actorId: number, opts: { all?: Answer; fill?: Answer; price?: number | null; note?: string | null; channel?: Channel } = {}) {
     return transaction(db, () => {
       const { r, ask } = ownedRecipient(recipientId, actorId);
       if (ask.status !== "open") fail("closed", "The customer has already chosen, or the request expired. Thank you!");
@@ -325,8 +401,8 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
       const price = opts.price === undefined ? r.price : opts.price;
       if (price != null && !(price > 0 && price < 1_000_000)) fail("bad-price", "Price should be a positive amount in rupees.");
       const t = now();
-      q("UPDATE recipients SET answers = ?, draft = ?, state = 'answered', price = ?, note = ?, revision = revision + 1, answered_at = COALESCE(answered_at, ?) WHERE id = ?")
-        .run(JSON.stringify(answers), JSON.stringify(answers), price ?? null, (opts.note ?? r.note)?.slice(0, 200) ?? null, t, recipientId);
+      q("UPDATE recipients SET answers = ?, draft = ?, state = 'answered', price = ?, note = ?, revision = revision + 1, answered_at = COALESCE(answered_at, ?), channel = ? WHERE id = ?")
+        .run(JSON.stringify(answers), JSON.stringify(answers), price ?? null, (opts.note ?? r.note)?.slice(0, 200) ?? null, t, opts.channel ?? channelOf(actorId), recipientId);
       log(ask.id, r.state === "answered" ? "answer.revised" : "answer.submitted", actorId, { recipientId, answers, price });
       emit("ask.updated", { askId: ask.id });
       emit("recipient.changed", { recipientId });
@@ -367,7 +443,7 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
       const count = (s: Answer) => (a ? a.filter((x) => x === s).length : 0);
       const have = count("have"), tomorrow = count("tomorrow"), alt = count("alt");
       return {
-        recipientId: r.id, state: r.state, distanceM: r.distance_m, answers: a, price: r.price, note: r.note,
+        recipientId: r.id, state: r.state, distanceM: r.distance_m, answers: a, price: r.price, note: r.note, channel: a ? r.channel : null,
         responseMs: r.answered_at ? r.answered_at - r.notified_at : null,
         have, tomorrow, alt, complete: !!a && have === ask.items.length,
         reservable: !!a && have + tomorrow > 0,
@@ -447,7 +523,7 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
         const t = now();
         q(`INSERT INTO reservations(id, ask_id, recipient_id, pharmacy_id, customer_id, items, code, status, hold_until, created_at, updated_at)
            VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, askId, r!.id, r!.pharmacy_id, customerId, JSON.stringify(items), String(randomInt(1000, 10000)), "held",
-          t + (items.some((i) => i.when === "tomorrow") ? 26 * 3_600_000 : LIMITS.holdMs), t, t);
+          t + (items.some((i) => i.when === "tomorrow") ? 26 * 3_600_000 : LIM.holdMs), t, t);
         q("UPDATE recipients SET state = 'chosen' WHERE id = ?").run(r!.id);
         created.push(getReservation(id)!);
       }
@@ -550,9 +626,18 @@ export function createMediFast(db: DB, catalog: Catalog, opts: { now?: () => num
     });
   }
 
+  /** Demo controls "reset": erase every request, answer and reservation; keep pharmacies and people. */
+  function resetAllActivity() {
+    transaction(db, () => {
+      db.exec(`DELETE FROM events; DELETE FROM reservations; DELETE FROM recipients; DELETE FROM asks;
+               DELETE FROM drafts; DELETE FROM chat_state;
+               UPDATE pharmacies SET accepting = 1 WHERE demo = 1;`);
+    });
+  }
+
   return {
-    catalog, users, drafts, saved, pharmacies, on, off, now, resetStudioActivity,
-    asks: { create: createAsk, cancel: cancelAsk, get: getAsk, recipients: recipientsOf, board, planFor, reserve },
+    catalog, users, drafts, saved, pharmacies, on, off, now, resetStudioActivity, resetAllActivity, limits: LIM,
+    asks: { create: createAsk, cancel: cancelAsk, cancelOpenOf, invite, get: getAsk, recipients: recipientsOf, board, planFor, reserve },
     answers: { mark, submit: answer, edit, setPrice, get: getRecipient },
     reservations: { get: getReservation, update: updateReservation, of: reservationsOf },
     setRef, tick, history,

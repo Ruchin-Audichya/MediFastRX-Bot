@@ -5,7 +5,7 @@ const STATUS: Record<string, string> = { open: "📡 Waiting for answers", reser
 
 export default function Me() {
   const { data: d, error } = useLive<any>("/my");
-  if (error) return <div className="mini"><div className="err">{error}</div></div>;
+  if (error) return <div className="mini"><div className="err">{error.message}</div></div>;
   if (!d) return <div className="mini"><div className="mini-head"><p className="hint">Loading…</p></div></div>;
   return (
     <div className="mini">

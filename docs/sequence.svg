@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="Request sequence: customer, server, pharmacists">
+  <title>One request, end to end</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#0c1b2a"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#0b7f54"/></marker>
+    <style>
+      .h{font-size:15px;font-weight:700;fill:#fff}
+      .life{stroke:#b7c3cf;stroke-width:2;stroke-dasharray:4 6}
+      .m{stroke:#0c1b2a;stroke-width:1.6;marker-end:url(#a)}
+      .r{stroke:#0b7f54;stroke-width:1.6;stroke-dasharray:6 4;marker-end:url(#b)}
+      .l{font-size:13.5px;fill:#0c1b2a}
+      .g{font-size:12.5px;fill:#5d6b7a}
+      .note{fill:#fff6e0;stroke:#e9c46a}
+    </style>
+  </defs>
+  <rect width="1200" height="900" fill="#f4f7f6"/>
+  <text x="40" y="42" font-size="24" font-weight="800" fill="#0c1b2a">One request, end to end</text>
+  <text x="40" y="66" class="g">Solid: calls. Dashed green: server-sent events (ids only; the client refetches what it is allowed to see).</text>
+
+  <!-- heads -->
+  <g>
+    <rect x="40" y="88" width="170" height="44" rx="10" fill="#0b1a2b"/><text x="125" y="116" text-anchor="middle" class="h">Customer (web)</text>
+    <rect x="300" y="88" width="170" height="44" rx="10" fill="#0b1a2b"/><text x="385" y="116" text-anchor="middle" class="h">Server + domain</text>
+    <rect x="560" y="88" width="170" height="44" rx="10" fill="#0b7f54"/><text x="645" y="116" text-anchor="middle" class="h">Simulated shops</text>
+    <rect x="790" y="88" width="170" height="44" rx="10" fill="#5a46db"/><text x="875" y="116" text-anchor="middle" class="h">Web console</text>
+    <rect x="1000" y="88" width="170" height="44" rx="10" fill="#2a7ab0"/><text x="1085" y="116" text-anchor="middle" class="h">Telegram pharmacist</text>
+  </g>
+  <line class="life" x1="125" y1="132" x2="125" y2="880"/><line class="life" x1="385" y1="132" x2="385" y2="880"/><line class="life" x1="645" y1="132" x2="645" y2="880"/><line class="life" x1="875" y1="132" x2="875" y2="880"/><line class="life" x1="1085" y1="132" x2="1085" y2="880"/>
+
+  <line class="m" x1="125" y1="170" x2="380" y2="170"/><text x="135" y="162" class="l">GET /api/find?q=Telma 40&amp;pin=302021</text>
+  <text x="395" y="188" class="g">resolve exact product · pincode → place · providers in parallel</text>
+  <line class="r" x1="380" y1="208" x2="130" y2="208"/><text x="135" y="200" class="l">product, prices, shops, Kendras</text>
+
+  <line class="m" x1="125" y1="250" x2="380" y2="250"/><text x="135" y="242" class="l">POST /api/web/asks</text>
+  <text x="395" y="268" class="g">cancel this browser's previous open ask · pick ≤12 open shops in radius</text>
+  <text x="395" y="286" class="g">INSERT ask + recipients (one transaction) · emit ask.created</text>
+
+  <line class="m" x1="385" y1="318" x2="640" y2="318"/><text x="420" y="310" class="l">simulator.onRequest</text>
+  <line class="r" x1="385" y1="346" x2="870" y2="346"/><text x="560" y="340" class="l">SSE "ask" → console refetches /desk (chime, timer)</text>
+  <line class="m" x1="385" y1="376" x2="1080" y2="376"/><text x="720" y="370" class="l">sendMessage: request card with ✅ ⏳ 🔁 ❌ buttons</text>
+
+  <line class="m" x1="645" y1="420" x2="390" y2="420"/><text x="430" y="412" class="l">mark · submit (channel: simulated)</text>
+  <line class="m" x1="875" y1="452" x2="390" y2="452"/><text x="560" y="444" class="l">POST /desk/recipients/:id/mark · submit + price</text>
+  <line class="m" x1="1085" y1="484" x2="390" y2="484"/><text x="760" y="476" class="l">callback query → same domain calls</text>
+  <line class="r" x1="380" y1="514" x2="130" y2="514"/><text x="135" y="506" class="l">SSE "ask" → refetch board (one connection)</text>
+  <text x="135" y="534" class="g">answers appear live, labelled via simulated / web console / Telegram</text>
+
+  <rect class="note" x="420" y="548" width="420" height="44" rx="8"/><text x="434" y="568" class="l">No one at a demo desk after 20 s? The simulator answers</text><text x="434" y="584" class="g">for that demo shop (never for a real pharmacy).</text>
+
+  <line class="m" x1="125" y1="626" x2="380" y2="626"/><text x="135" y="618" class="l">POST /asks/:id/reserve</text>
+  <text x="395" y="644" class="g">hold created, 4-digit code, other shops closed · emit reservation.changed</text>
+  <line class="r" x1="380" y1="672" x2="130" y2="672"/><text x="135" y="664" class="l">pickup card: code, directions, call, cancel</text>
+  <line class="r" x1="385" y1="700" x2="870" y2="700"/><text x="560" y="694" class="l">SSE "reservation" → hold appears on the desk</text>
+
+  <line class="m" x1="875" y1="740" x2="390" y2="740"/><text x="560" y="732" class="l">POST /desk/reservations/:id {ready}</text>
+  <line class="r" x1="380" y1="768" x2="130" y2="768"/><text x="135" y="760" class="l">Ready for pickup</text>
+  <line class="m" x1="875" y1="806" x2="390" y2="806"/><text x="560" y="798" class="l">{collected} after checking the code (and ℞)</text>
+  <line class="r" x1="380" y1="834" x2="130" y2="834"/><text x="135" y="826" class="l">Collected</text>
+  <text x="395" y="866" class="g">Timers: tick() every 15 s expires asks after 30 min and holds after 3 h (26 h if “tomorrow”).</text>
+</svg>

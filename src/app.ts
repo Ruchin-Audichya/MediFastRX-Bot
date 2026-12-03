@@ -20,6 +20,9 @@ import { createPriceGuide } from "./generic/prices.ts";
 import { createFinder } from "./find/find.ts";
 import { createKnowledgeBase } from "./kb/kb.ts";
 import { createRag } from "./rag/rag.ts";
+import { packPhoto as teamPhoto, packPng, packSvg, readPhoto } from "./packs/pack.ts";
+import { GROUPS } from "./kb/kb.ts";
+import type { Product } from "./catalog/catalog.ts";
 
 export const PERSONAS = {
   customer: { id: 1001, first_name: "Aarav", ref: STUDIO.customer },
@@ -32,7 +35,12 @@ export type PersonaKey = keyof typeof PERSONAS;
 export function createApp(config: Config, opts: { extract?: Extractor; fetcher?: Fetcher; now?: () => number } = {}) {
   const db = openDatabase(config.databasePath);
   const catalog = createCatalog();
-  const mf = createMediFast(db, catalog, { now: opts.now });
+  // Demo controls can move the clock (e.g. to 2 AM, to show the open-now filter). Real use: offset 0.
+  const clock = { offset: 0 };
+  const base = opts.now ?? Date.now;
+  const now = () => base() + clock.offset;
+  // A whole classroom shares one IP and one demo: be lenient there, strict in real use.
+  const mf = createMediFast(db, catalog, { now, limits: config.demo.enabled ? { asksPerDay: 500 } : {} });
   const cache = createCache(db);
   const http = createHttp(opts.fetcher);
   const pincodes = createPincodes(db, { http, cache, geocoder: config.externalLookups });
@@ -43,7 +51,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
     }));
   // Demo mode: a fictional, labelled network appears around any searched location (see seed.ts).
   const kendras = createKendras(db, { http, cache, osm: config.externalLookups });
-  const prices = createPriceGuide(db, { now: opts.now });
+  const prices = createPriceGuide(db, { now });
   const demoNear = config.demo.enabled ? (p: Point) => { ensureDemoNear(mf, p); kendras.ensureDemo(p); } : undefined;
   const finder = createFinder(catalog, pincodes, [
     networkProvider(mf),
@@ -69,6 +77,14 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
     },
   };
 
+  // Telegram can't show SVG: the pack illustration is rendered to PNG (a team photo wins if present).
+  const packPhoto = async (p: Product) => {
+    const photo = teamPhoto(p.id, "front");
+    if (photo) return readPhoto(photo.path);
+    const g = prices.guide(p).generic;
+    return packPng(packSvg(p, "front", { genericName: g?.name, genericMrp: g?.mrp, genericPack: g?.pack, group: GROUPS[p.category] ?? null }));
+  };
+
   const apis: Partial<Record<"live" | "studio", Api>> = {};
   let studio: ReturnType<typeof makeStudio> | null = null;
   function makeStudio() {
@@ -78,7 +94,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
       mf, transport: "studio", token: "studio", botInfo: STUDIO_BOT, areas: AREAS, links: links.studio,
       adminIds: new Set([String(PERSONAS.admin.id)]), extract,
       download: async (_api, fileId) => fake.file(fileId) ?? Promise.reject(new Error("file not found")),
-      pincodes, demoNear, rag, prices, kendras,
+      pincodes, demoNear, rag, prices, kendras, packPhoto,
     });
     fake.attach(bot.api);
     apis.studio = bot.api;
@@ -89,7 +105,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
   let live: ReturnType<typeof createBot> | null = null;
   if (config.telegram.token && config.telegram.mode !== "off") {
     live = createBot({
-      mf, transport: "live", token: config.telegram.token, areas: AREAS, links: links.live, adminIds: config.telegram.adminIds, extract, pincodes, demoNear, rag, prices, kendras,
+      mf, transport: "live", token: config.telegram.token, areas: AREAS, links: links.live, adminIds: config.telegram.adminIds, extract, pincodes, demoNear, rag, prices, kendras, packPhoto,
       download: async (api, fileId) => {
         const file = await api.getFile(fileId);
         const res = await fetch(`https://api.telegram.org/file/bot${config.telegram.token}/${file.file_path}`);
@@ -103,6 +119,22 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
 
   const sim = config.demo.enabled ? createSimulator(mf, { speed: config.demo.speed }) : undefined;
   const notifier = createNotifier(mf, { apis, links, sim });
+
+  // Who is at a desk right now (open live connections per user). A demo pharmacy whose person
+  // isn't there is answered by the simulator, so every demo request visibly gets answers.
+  const presence = new Map<number, number>();
+  const present = {
+    enter: (userId: number) => { presence.set(userId, (presence.get(userId) ?? 0) + 1); return () => { const n = (presence.get(userId) ?? 1) - 1; n > 0 ? presence.set(userId, n) : presence.delete(userId); }; },
+    has: (userId: number) => (presence.get(userId) ?? 0) > 0,
+  };
+  if (sim)
+    mf.on("ask.created", ({ askId }) => {
+      for (const r of mf.asks.recipients(askId)) {
+        const ph = mf.pharmacies.get(r.pharmacy_id);
+        const owner = ph && mf.users.get(ph.owner_id);
+        if (ph?.demo && owner && owner.transport !== "sim") sim.onUnattended(r.id, () => present.has(owner.id));
+      }
+    });
   const tick = setInterval(() => mf.tick(), 15_000);
   tick.unref();
 
@@ -112,7 +144,7 @@ export function createApp(config: Config, opts: { extract?: Extractor; fetcher?:
   }
 
   return {
-    config, db, mf, catalog, studio, live, links, secret, notifier, resetStudio, pincodes, finder, cache, demoNear, rag, kendras, prices,
+    config, db, mf, catalog, studio, live, links, secret, notifier, resetStudio, pincodes, finder, cache, demoNear, rag, kendras, prices, sim, clock, present,
     stop() { clearInterval(tick); sim?.stop(); db.close(); },
   };
 }

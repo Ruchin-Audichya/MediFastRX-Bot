@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" role="img" aria-label="MediFast architecture">
+  <title>MediFast architecture</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#4a5a6c"/></marker>
+    <style>
+      .box{fill:#fff;stroke:#c9d3dc;stroke-width:1.5}
+      .t{font-size:16px;font-weight:700;fill:#0c1b2a}
+      .s{font-size:13px;fill:#4a5a6c}
+      .lane{font-size:12px;font-weight:700;letter-spacing:2px;fill:#5d6b7a}
+      .ln{stroke:#4a5a6c;stroke-width:1.6;fill:none;marker-end:url(#a)}
+      .dash{stroke-dasharray:5 5}
+    </style>
+  </defs>
+  <rect width="1200" height="760" fill="#f4f7f6"/>
+  <text x="40" y="44" font-size="24" font-weight="800" fill="#0c1b2a">MediFast: one Node.js process, one SQLite file</text>
+  <text x="40" y="68" class="s">Every channel calls the same domain rules; every change is an event that each channel renders its own way.</text>
+
+  <!-- Clients -->
+  <text x="40" y="112" class="lane">CLIENTS</text>
+  <g>
+    <rect class="box" x="40" y="124" width="250" height="78" rx="14"/><text x="58" y="154" class="t">Telegram bot</text><text x="58" y="176" class="s">customers and pharmacists (/partner)</text><text x="58" y="194" class="s">long polling or webhook</text>
+    <rect class="box" x="310" y="124" width="250" height="78" rx="14"/><text x="328" y="154" class="t">Web app + Mini App</text><text x="328" y="176" class="s">search, prices, map, live request</text><text x="328" y="194" class="s">React 19, Leaflet, PWA-style</text>
+    <rect class="box" x="580" y="124" width="270" height="78" rx="14"/><text x="598" y="154" class="t">Pharmacist console (demo)</text><text x="598" y="176" class="s">/pharmacy, /demo split screen</text><text x="598" y="194" class="s">live requests, Ready, Collected</text>
+    <rect class="box" x="870" y="124" width="290" height="78" rx="14"/><text x="888" y="154" class="t">Demo Studio</text><text x="888" y="176" class="s">the real bot over a fake Telegram</text><text x="888" y="194" class="s">transport, in the browser</text>
+  </g>
+
+  <!-- Server -->
+  <rect x="40" y="236" width="1120" height="150" rx="18" fill="#e7efec" stroke="#b9cdc5"/>
+  <text x="58" y="262" class="lane">SERVER (Express 5, grammY)</text>
+  <rect class="box" x="58" y="276" width="330" height="94" rx="12"/><text x="76" y="304" class="t">HTTP API + SSE</text><text x="76" y="326" class="s">auth: Mini App initData (HMAC), web token,</text><text x="76" y="344" class="s">Studio persona; rate limits; CSP (helmet)</text><text x="76" y="362" class="s">SSE carries ids only, clients refetch</text>
+  <rect class="box" x="406" y="276" width="330" height="94" rx="12"/><text x="424" y="304" class="t">Bot + Notifier</text><text x="424" y="326" class="s">grammY handlers call the domain;</text><text x="424" y="344" class="s">notifier renders events to Telegram with</text><text x="424" y="362" class="s">per-message queues (rate-limit safe)</text>
+  <rect class="box" x="754" y="276" width="388" height="94" rx="12"/><text x="772" y="304" class="t">Finder</text><text x="772" y="326" class="s">medicine → exact product (never guessed),</text><text x="772" y="344" class="s">pincode → place; providers in parallel with</text><text x="772" y="362" class="s">a timeout each: network, OSM, Kendras, Online</text>
+
+  <!-- Domain -->
+  <rect x="40" y="418" width="680" height="170" rx="18" fill="#0b1a2b"/>
+  <text x="58" y="446" class="lane" fill="#9fb3c9" style="fill:#9fb3c9">DOMAIN (src/domain/medifast.ts)</text>
+  <text x="58" y="476" font-size="15" fill="#fff" font-weight="700">Asks · Answers · Reservations · Pharmacies · Limits · Hours (IST)</text>
+  <text x="58" y="502" font-size="13.5" fill="#c8d4e0">All state changes in SQLite transactions. Open-now and radius filter recipients.</text>
+  <text x="58" y="524" font-size="13.5" fill="#c8d4e0">Ask: open → reserved | expired (30 min) | cancelled</text>
+  <text x="58" y="546" font-size="13.5" fill="#c8d4e0">Hold: held → ready → collected | declined | cancelled | expired (3 h)</text>
+  <text x="58" y="568" font-size="13.5" fill="#c8d4e0">Event bus: ask.created, ask.updated, recipient.changed, reservation.changed</text>
+
+  <rect class="box" x="740" y="418" width="200" height="170" rx="14"/><text x="758" y="448" class="t">Simulator</text><text x="758" y="472" class="s">demo shops answer via</text><text x="758" y="490" class="s">the same domain calls;</text><text x="758" y="508" class="s">stands in for an</text><text x="758" y="526" class="s">unattended demo desk</text><text x="758" y="544" class="s">after 20 s; never</text><text x="758" y="562" class="s">quotes a price</text>
+  <rect class="box" x="960" y="418" width="200" height="170" rx="14"/><text x="978" y="448" class="t">Knowledge</text><text x="978" y="472" class="s">Price guide: PMBJP MRP,</text><text x="978" y="490" class="s">NPPA ceiling, quotes</text><text x="978" y="514" class="s">RAG: FTS5 BM25 + optional</text><text x="978" y="532" class="s">local model, must cite</text><text x="978" y="556" class="s">Pack art: SVG → PNG</text><text x="978" y="574" class="s">(resvg), no brand photos</text>
+
+  <!-- Storage -->
+  <rect x="40" y="620" width="680" height="96" rx="18" fill="#fff" stroke="#c9d3dc" stroke-width="1.5"/>
+  <text x="58" y="650" class="t">SQLite (node:sqlite, WAL, versioned migrations v1–v5)</text>
+  <text x="58" y="674" class="s">users · pharmacies · asks · recipients (with answer channel) · reservations · events</text>
+  <text x="58" y="694" class="s">pincodes · kendras · cache (TTL) · rag_fts</text>
+  <rect x="740" y="620" width="420" height="96" rx="18" fill="#fff" stroke="#c9d3dc" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="758" y="650" class="t">External (optional, cached)</text>
+  <text x="758" y="674" class="s">Telegram Bot API · OSM Nominatim / Overpass · map tiles</text>
+  <text x="758" y="694" class="s">The demo runs with none of them (EXTERNAL_LOOKUPS=false)</text>
+
+  <!-- arrows -->
+  <path class="ln" d="M165 202v74"/><path class="ln" d="M435 202v74"/><path class="ln" d="M715 202 C715 240 300 240 260 272"/><path class="ln" d="M1015 202 C1015 250 620 240 580 272"/>
+  <path class="ln" d="M223 370v48"/><path class="ln" d="M571 370v48"/><path class="ln" d="M948 370 C948 400 700 400 680 418"/>
+  <path class="ln" d="M380 588v32"/><path class="ln" d="M720 503h20"/><path class="ln" d="M940 503h20"/><path class="ln dash" d="M948 588v32"/>
+</svg>

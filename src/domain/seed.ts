@@ -50,28 +50,43 @@ const DEMO_NAMES = [
   "Sanjeevani Medicos", "LifeLine 24x7 Pharmacy", "Shree Balaji Medical Store", "Apna Chemist", "Care & Cure Pharmacy",
   "Jan Seva Medicals", "Night Owl Pharmacy", "Arogya Chemists", "Shiv Shakti Medical Hall", "City Care Medicos",
 ];
-const AUTO_CAP = 600; // upper bound on generated shops, so a public demo can't be used to fill the database
+export const AUTO_CAP = 600; // upper bound on generated shops, so a public demo can't be used to fill the database
+const PER_NETWORK = 8;
 const unit = (...parts: (string | number)[]) => createHash("sha256").update(parts.join("|")).digest().readUInt32BE(0) / 2 ** 32;
 
+/**
+ * Demo mode only. Makes sure (1) at least 3 demo pharmacies are listed within 2 km of the point
+ * (the default request radius), and (2) at least 3 are open by their hours within 5 km, adding a
+ * few labelled 24x7 shops at night. Shops paused with "busy" still count as open by hours, so the
+ * empty state stays reachable. Networks are keyed by a ~1 km grid cell, and the total never exceeds AUTO_CAP.
+ */
 export function ensureDemoNear(mf: MediFast, point: Point): number {
-  if (mf.pharmacies.nearby(point, 5).length >= 3) return 0;
-  // One network per ~3 km grid cell, so nearby searches reuse it.
-  const cell = `${(Math.round(point.lat * 30) / 30).toFixed(3)},${(Math.round(point.lng * 30) / 30).toFixed(3)}`;
-  if (mf.users.byRef(`sim:auto:${cell}:0`)) return 0;
-  if (mf.pharmacies.list().filter((p) => p.demo).length >= AUTO_CAP) return 0;
+  const cell = `${(Math.round(point.lat * 100) / 100).toFixed(2)},${(Math.round(point.lng * 100) / 100).toFixed(2)}`;
   let made = 0;
-  for (let i = 0; i < 8; i++) {
-    const r = (0.25 + 2.6 * unit(cell, i, "r")) / 111; // 250 m to ~2.9 km, in degrees of latitude
-    const a = 2 * Math.PI * unit(cell, i, "a");
+  // Count every listed shop, open or closed: at 2 AM the network exists, it is just closed.
+  if (mf.pharmacies.around(point, 2, 3).length < 3) made += network(mf, point, `${cell}`, PER_NETWORK, false);
+  const openByHours = mf.pharmacies.around(point, 5, 60).filter((x) => x.open.open).length;
+  if (openByHours < 3) made += network(mf, point, `${cell}:night`, 3, true);
+  return made;
+}
+
+function network(mf: MediFast, point: Point, key: string, size: number, allNight: boolean): number {
+  if (mf.users.byRef(`sim:auto:${key}:0`)) return 0;
+  const auto = mf.pharmacies.list().filter((p) => p.demo && p.license.startsWith("DEMO-AUTO")).length;
+  const room = Math.min(size, AUTO_CAP - auto);
+  let made = 0;
+  for (let i = 0; i < room; i++) {
+    const r = (0.2 + 1.6 * unit(key, i, "r")) / 111; // 200 m to 1.8 km, in degrees of latitude
+    const a = 2 * Math.PI * unit(key, i, "a");
     const lat = point.lat + r * Math.cos(a), lng = point.lng + (r * Math.sin(a)) / Math.cos((point.lat * Math.PI) / 180);
-    const name = `${DEMO_NAMES[(i + Math.floor(unit(cell) * 10)) % DEMO_NAMES.length]} (demo)`;
-    const owner = mf.users.upsert({ ref: `sim:auto:${cell}:${i}`, transport: "sim", chatId: `sim-auto-${cell}-${i}`, name: `${name} (simulated)` });
+    const name = allNight ? `${["Night Owl Pharmacy", "LifeLine 24x7 Pharmacy", "City Care Medicos"][i % 3]} (demo)` : `${DEMO_NAMES[(i + Math.floor(unit(key) * 10)) % DEMO_NAMES.length]} (demo)`;
+    const owner = mf.users.upsert({ ref: `sim:auto:${key}:${i}`, transport: "sim", chatId: `sim-auto-${key}-${i}`, name: `${name} (simulated)` });
     if (mf.pharmacies.byOwner(owner.id)) continue;
     mf.pharmacies.register(
       owner.id,
-      { name, area: "Near you", address: "Fictional demo address", lat, lng, phone: `+9100000${String(Math.floor(unit(cell, i, "p") * 99999)).padStart(5, "0")}`, license: `DEMO-AUTO-${i}` },
-      { demo: true, approved: true, hours: i % 3 === 0 || /24x7|Night/.test(name) ? "24x7" : "9:00-23:00",
-        sim: { reply: 0.8 + 0.2 * unit(cell, i, "reply"), delay: 6 + Math.round(20 * unit(cell, i, "d")), stock: 0.45 + 0.4 * unit(cell, i, "s") } },
+      { name, area: "Near you", address: "Fictional demo address", lat, lng, phone: `+9100000${String(Math.floor(unit(key, i, "p") * 99999)).padStart(5, "0")}`, license: `DEMO-AUTO-${i}` },
+      { demo: true, approved: true, hours: allNight || i % 3 === 0 || /24x7|Night/.test(name) ? "24x7" : "9:00-23:00",
+        sim: { reply: 0.85 + 0.15 * unit(key, i, "reply"), delay: 5 + Math.round(16 * unit(key, i, "d")), stock: 0.45 + 0.4 * unit(key, i, "s") } },
     );
     made++;
   }

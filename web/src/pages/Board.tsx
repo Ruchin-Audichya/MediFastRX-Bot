@@ -14,7 +14,7 @@ export const rowState = (r: any): string =>
 export default function Board() {
   const { id } = useParams();
   const filter = useCallback((_t: string, d: any) => !d.askId || d.askId === id || !!d.reservationId, [id]);
-  const { data: b, error, reload } = useLive<any>(id ? `/asks/${id}` : null, filter);
+  const { data: b, error, reload } = useLive<any>(id ? `/asks/${id}` : null, { filter });
   const now = useNow(1000);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -30,7 +30,7 @@ export default function Board() {
     big: r.state === "chosen", pulse: r.state === "pending" && b.ask.status === "open", label: `${r.pharmacy.name} · ${km(r.distanceM)}`,
   })), [b]);
 
-  if (error) return <div className="mini"><div className="err">{error}</div></div>;
+  if (error) return <div className="mini"><div className="err">{error.message}</div></div>;
   if (!b) return <div className="mini"><div className="mini-head"><p className="hint">Loading the live board…</p></div></div>;
 
   const { ask, counts } = b;
@@ -122,7 +122,7 @@ export default function Board() {
           <div key={r.recipientId} className={`prow${r.answers ? "" : " waiting"}`}>
             <div className="prow-top">
               <span style={{ display: "flex", gap: 8, alignItems: "center" }}><span className={`dot s-${rowState(r)}`} /><b>{r.pharmacy.name}</b></span>
-              <small>{km(r.distanceM)}{r.responseMs != null ? ` · ${secs(r.responseMs)}` : ""}</small>
+              <small>{km(r.distanceM)}{r.responseMs != null ? ` · ${secs(r.responseMs)}` : ""}{r.channel ? ` · via ${r.channel === "web" ? "web console" : r.channel === "telegram" ? "Telegram" : "simulated"}` : ""}</small>
             </div>
             {r.answers ? (
               <>
